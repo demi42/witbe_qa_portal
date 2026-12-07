@@ -1,0 +1,5 @@
+{% extends "planner/_base.html" %}
+{% block planner %}
+<div class="c"><h3>Changes made here</h3><div class="scroll"><table class="t l"><tr><th>When</th><th>Who</th><th>What</th><th>Table</th><th>Row</th><th></th></tr>
+{% for c in changes %}<tr><td class="nw">{{ c.at|date:"d M Y H:i" }}</td><td>{{ c.user }}</td><td>{{ c.action }}</td><td>{{ c.table }}</td><td>{{ c.row_id|default_if_none:"" }}</td><td class="m">{{ c.details }}</td></tr>{% empty %}<tr><td class="m">Nothing changed yet.</td></tr>{% endfor %}</table></div></div>
+{% endblock %}

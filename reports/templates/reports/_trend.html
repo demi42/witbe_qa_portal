@@ -1,0 +1,4 @@
+{% load reports_extras %}<div class="trend {{ size }}">{% for c in trend.columns %}
+<a class="col {% if c.selected %}on{% endif %}" {% if link %}href="{% here b=c.batch.key o='' %}"{% endif %} title="{{ c.batch.label }}: {{ c.tally.P }} passed, {{ c.tally.F }} failed, {{ c.tally.I }} incomplete, {{ c.tally.W }} not run{% if c.batch.builds %} · build {{ c.batch.builds|join:' and ' }}{% endif %}">
+<b>{{ c.tally.rate|pct }}</b><span class="stack">{% for k, name, n, h in c.parts %}<i class="{{ k }}" style="height:{{ h|floatformat:1 }}%"></i>{% endfor %}</span><span class="nm">{{ c.batch.label }}</span></a>{% endfor %}</div>
+{% if trend.strip %}<div class="strip">{% for s in trend.strip %}<span style="flex:{{ s.weight }}" title="build {{ s.build|default:'unknown' }}">{{ s.build }}</span>{% endfor %}</div>{% endif %}

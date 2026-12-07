@@ -1,0 +1,3 @@
+{% load reports_extras %}<div class="c"><h3>{% if t.feature %}<a href="{% go 'feature' type=t.type feature=t.feature %}">{{ t.feature }}</a>{% else %}<a class="open" href="{% toggle t.type %}" aria-expanded="{{ t.open|yesno:'true,false' }}">{{ t.open|yesno:"▾,▸" }} {{ t.type }}</a>{% endif %}<span class="r d {{ t.delta|delta_tone }}">{{ t.delta|delta }}</span></h3>
+<a class="k t{{ t.summary.tone }}" href="{% go 'tests' group.value type=t.type feature=t.feature b=batch.key o=other.key %}">{{ t.summary.rate|pct }} <small>{{ t.summary.tally.P }} / {{ t.summary.tally.results }}</small></a>
+{% include "reports/_stack.html" with tally=t.summary.tally %}{% include "reports/_mini.html" with bars=t.mini %}</div>

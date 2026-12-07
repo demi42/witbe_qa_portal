@@ -1,0 +1,44 @@
+{% extends "planner/_base.html" %}
+{% block planner %}
+{% include "planner/_find.html" %}
+
+{% if new or chosen and edit %}
+<form method="post" class="pl-card">{% csrf_token %}
+<div class="pl-head"><h2>{% if chosen %}Edit {{ chosen.plan_name }}{% else %}New plan{% endif %}</h2></div>
+<input type="hidden" name="do" value="save">{% if chosen %}<input type="hidden" name="id" value="{{ chosen.id }}">{% endif %}
+<div class="pl-form">
+<label class="wide"><span>Suite <i class="pl-i" title="Any suite without a dataset. Its group stays: a stress suite planned weekly is still stress. One cycle per version on the matching devices">i</i></span><select name="suite" required>{% for s in suites %}<option value="{{ s.id }}" {% if s.id == chosen.suite_info_id %}selected{% endif %}>{{ s.suite_name }} · {{ s.witbe_model }}{% if s.test_group %} · {{ s.test_group }}{% endif %}</option>{% empty %}<option value="">no suite without a dataset</option>{% endfor %}</select></label>
+<label><span>Repeats <i class="pl-i" title="Weekly: on the weekday of 'valid from'; the cycle lasts until the next one">i</i></span><select name="repeat_days"><option value="1" {% if chosen.repeat_days != 7 %}selected{% endif %}>every day</option><option value="7" {% if chosen.repeat_days == 7 %}selected{% endif %}>every week</option></select></label>
+<label><span>Time window <i class="pl-i" title="The cycle's deadline is the end of the window">i</i></span><input name="window" required pattern="\s*\d{1,2}:\d{2}\s*-\s*\d{1,2}:\d{2}\s*" placeholder="06:00-10:00" value="{{ chosen.test_window|default:'' }}"></label>
+<label><span>Valid from</span><input type="date" name="valid_from" required value="{{ chosen.valid_from|date:'Y-m-d'|default:today }}"></label>
+<label><span>Name <i class="pl-i" title="Also the name of each cycle it makes">i</i></span><input name="name" required maxlength="128" value="{{ chosen.plan_name|default:'' }}"></label>
+</div>
+<details class="pl-opt" {% if chosen.valid_until or chosen.priority %}open{% endif %}><summary>More options</summary><div class="pl-form">
+<label><span>Valid until <i class="pl-i" title="Empty: no end">i</i></span><input type="date" name="valid_until" value="{{ chosen.valid_until|date:'Y-m-d' }}"></label>
+<label><span>Priority <i class="pl-i" title="1 to 10. Empty: the suite's">i</i></span><input type="number" name="priority" min="1" max="10" value="{{ chosen.priority|default_if_none:'' }}" placeholder="the suite's"></label>
+<label class="check"><input type="checkbox" name="active" {% if not chosen or chosen.active %}checked{% endif %}> Active</label>
+</div></details>
+<div class="pl-foot"><button class="btn pri">{{ chosen|yesno:'Save,Create plan' }}</button><a class="btn" href="?{% if chosen %}id={{ chosen.id }}{% endif %}">Cancel</a></div>
+</form>
+
+{% elif chosen %}
+<div class="pl-card">
+<div class="pl-head"><h2>{{ chosen.plan_name }}</h2>
+  <div class="pl-facts"><span>{% if chosen.active %}<b class="tag st-running">On</b>{% else %}<b class="tag st-closed">Off</b>{% endif %}</span>
+    <span>{{ every }} {{ chosen.test_window }}</span>
+    <span>{{ suite_of.suite_name|default:"?" }}{% if suite_of.witbe_model %} · {{ suite_of.witbe_model }}{% endif %}</span>
+    <span>from {{ chosen.valid_from|date:"d M Y" }}{% if chosen.valid_until %} to {{ chosen.valid_until|date:"d M Y" }}{% else %}, no end{% endif %}</span>
+    {% if chosen.priority %}<span>priority {{ chosen.priority }}</span>{% endif %}</div>
+  <div class="pl-acts"><a class="btn sm" href="?id={{ chosen.id }}&edit=1">Edit</a>
+    <details class="pl-menu"><summary class="btn sm" aria-label="More actions">⋯</summary><div>
+      <form method="post">{% csrf_token %}<input type="hidden" name="id" value="{{ chosen.id }}"><input type="hidden" name="name" value="{{ chosen.plan_name }}"><input type="hidden" name="suite" value="{{ chosen.suite_info_id }}"><input type="hidden" name="window" value="{{ chosen.test_window }}"><input type="hidden" name="valid_from" value="{{ chosen.valid_from|date:'Y-m-d' }}"><input type="hidden" name="valid_until" value="{{ chosen.valid_until|date:'Y-m-d' }}"><input type="hidden" name="priority" value="{{ chosen.priority|default_if_none:'' }}"><input type="hidden" name="repeat_days" value="{{ chosen.repeat_days }}">{% if not chosen.active %}<input type="hidden" name="active" value="on">{% endif %}
+        <button name="do" value="save">{{ chosen.active|yesno:"Turn off,Turn on" }}</button></form>
+      {% if suite_of %}<a href="{% url 'planner:cycles' %}?suite={{ suite_of.id }}">Make a cycle now</a>{% endif %}
+      {% if made %}<span class="off">Delete<small>it made {{ made }} cycle{{ made|pluralize }}</small></span>
+      {% else %}<form method="post">{% csrf_token %}<input type="hidden" name="id" value="{{ chosen.id }}"><button class="danger" name="do" value="delete" onclick="return confirm('Delete this plan?')">Delete</button></form>{% endif %}
+    </div></details></div>
+</div>
+<p class="pl-note">{% if made %}Made {{ made }} cycle{{ made|pluralize }}{% if chosen.last_run %}, last {{ chosen.last_run|date:"d M H:i" }}{% endif %}.{% else %}No cycle made yet: the first comes when its window opens.{% endif %}</p>
+</div>
+{% endif %}
+{% endblock %}

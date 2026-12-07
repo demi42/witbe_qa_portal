@@ -1,0 +1,36 @@
+{% load static reports_extras %}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}QA Portal{% endblock %}</title>
+<link rel="stylesheet" href="{% static 'reports/style.css' %}">
+</head>
+<body>
+<header><div class="bar"><b>QA Portal</b>
+  <nav>
+    <a href="{% go 'home' %}" {% if request.resolver_match.app_name == 'reports' and request.resolver_match.url_name not in 'labels results logs' %}aria-current="page"{% endif %}>Report</a>
+    <a href="{% url 'reports:results' %}" {% if request.resolver_match.url_name in 'results logs' %}aria-current="page"{% endif %}>Results</a>
+    {% if perms.planner.edit_plans %}<a href="{% url 'planner:suites' %}" {% if request.resolver_match.app_name == 'planner' or request.resolver_match.url_name == 'labels' %}aria-current="page"{% endif %}>Planner</a>{% endif %}
+    {% if user.is_staff %}<a href="{% url 'admin:index' %}">Admin</a>{% endif %}
+  </nav>
+  <span class="right">
+  {% if report and request.resolver_match.url_name not in 'labels run home' %}
+  <form method="get" class="filters">
+    {% for k, v in request.GET.items %}{% if k not in 'family app model' %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endif %}{% endfor %}
+    <select name="family" aria-label="Platform" onchange="this.form.submit()"><option value="">All platforms</option>{% for f in report.families %}<option {% if f == filters.family %}selected{% endif %}>{{ f }}</option>{% endfor %}</select>
+    {% if report.apps %}<select name="app" aria-label="App" onchange="this.form.submit()"><option value="">All apps</option>{% for a in report.apps %}<option {% if a == filters.app %}selected{% endif %}>{{ a }}</option>{% endfor %}</select>{% endif %}
+    {% if report.models %}<select name="model" aria-label="Model" onchange="this.form.submit()"><option value="">All models</option>{% for m in report.models %}<option {% if m == filters.model %}selected{% endif %}>{{ m }}</option>{% endfor %}</select>{% endif %}
+    <noscript><button class="btn">Apply</button></noscript>
+  </form>{% endif %}
+  {% if user.is_authenticated %}<form method="post" action="{% url 'portal:logout' %}">{% csrf_token %}<span class="m">{{ user.first_name|default:user.get_username }}</span> <button class="lk">Sign out</button></form>{% endif %}
+  </span>
+</div></header>
+<main>
+{% for message in messages %}<div class="msg {{ message.tags }}">{{ message }}</div>{% endfor %}
+{% if truncated %}<div class="msg error">Too many results: only the newest 50,000 were read. Older numbers are incomplete.</div>{% endif %}
+{% if unlabelled and request.resolver_match.url_name != 'labels' %}<div class="msg">No run has a group yet. A cycle gets its group from its suite's test group; old cron schedules from the Labels page.</div>{% endif %}
+{% block content %}{% endblock %}
+</main>
+</body>
+</html>

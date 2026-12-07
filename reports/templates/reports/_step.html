@@ -1,0 +1,7 @@
+{% load reports_extras %}{% if s.detail %}<td></td>{% endif %}<td class="nw m">{{ s.time|date:"H:i:s" }}</td>
+<td>{{ s.name }}{% if s.type and s.type != 'step' %} <span class="tag">{{ s.type }}</span>{% endif %}{% if s.level and s.level != 'INFO' %} <span class="tag">{{ s.level }}</span>{% endif %}</td>
+<td class="nw">{% if s.status == 'Passed' %}<i class="mk P">✓</i>{% elif s.status == 'Failed' %}<i class="mk F">✕</i> Failed{% else %}<span class="m">{{ s.status }}</span>{% endif %}</td>
+<td>{% if s.thumb %}<a href="{{ s.image|default:s.thumb }}" target="_blank" rel="noopener noreferrer"><img class="lg-img" src="{{ s.thumb }}" alt="Screen at {{ s.time|date:'H:i:s' }}" loading="lazy"></a>{% endif %}</td>
+<td class="wrap">{% if s.long %}<details><summary>{{ s.comment|truncatechars:120 }}</summary><pre>{{ s.pretty }}</pre></details>{% elif s.comment %}<span class="lg-c">{{ s.comment }}</span>{% endif %}</td>
+{% if row.video %}<td>{% if s.offset is not None %}<a href="{{ row.video }}#t={{ s.offset }}" target="_blank" rel="noopener noreferrer" title="Video from {{ s.offset|duration }}">▶</a>{% endif %}</td>{% endif %}
+<td class="m">{{ s.idx }}</td>

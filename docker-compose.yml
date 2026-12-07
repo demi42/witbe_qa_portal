@@ -1,0 +1,15 @@
+# On the server, in the repo folder: deploy/deploy.sh builds and starts this.
+# .env (not in git) holds the passwords and DJANGO_ALLOWED_HOSTS; data/ holds the portal's own SQLite.
+services:
+  portal:
+    build: .
+    image: qa-portal:${TAG:-latest}
+    env_file: .env
+    environment:
+      DJANGO_DEBUG: "0"
+      DJANGO_SQLITE_PATH: /data/portal.sqlite3
+    volumes:
+      - ./data:/data
+    ports:
+      - "8001:8000"  # 8000 on the server is taken by webService.py
+    restart: unless-stopped

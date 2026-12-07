@@ -1,0 +1,10 @@
+{% extends "reports/base.html" %}
+{% load reports_extras %}
+{% block title %}Features — QA Portal{% endblock %}
+{% block content %}
+<div class="crumb"><a href="{% go 'home' %}">Home</a> › <b>Features</b></div>
+{% for row in rows %}<div class="c"><h3><a class="open" href="{% toggle row.type %}" aria-expanded="{{ row.open|yesno:'true,false' }}">{{ row.open|yesno:"▾,▸" }} {{ row.type }}</a></h3>
+<div class="g g3 tight">{% for c in row.cells %}{% if c %}<a class="c in" href="{% go 'tests' c.group.value type=c.type b=c.batch.key %}"><div class="lab">{{ c.group.label }}<span class="r"><b>{{ c.summary.rate|pct }}</b></span></div>{% include "reports/_mini.html" with bars=c.mini %}</a>{% else %}<div></div>{% endif %}{% endfor %}</div>
+{% if row.features %}<div class="g g4 tight top">{% for f in row.features %}<a class="c in" href="{% go 'feature' type=row.type feature=f.name %}"><h3>{{ f.name }}</h3>{% for c in f.cells %}{% if c %}<div class="lab">{{ c.group.label }}<span class="r"><b>{{ c.summary.rate|pct }}</b></span></div>{% include "reports/_stack.html" with tally=c.summary.tally %}{% endif %}{% endfor %}</a>{% endfor %}</div>{% endif %}</div>
+{% empty %}<div class="c m">No runs.</div>{% endfor %}
+{% endblock %}

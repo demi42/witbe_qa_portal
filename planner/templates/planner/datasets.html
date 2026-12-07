@@ -1,0 +1,44 @@
+{% extends "planner/_base.html" %}
+{% block planner %}
+{% include "planner/_find.html" %}
+
+{% if new %}
+<form method="post" class="pl-card">{% csrf_token %}<input type="hidden" name="do" value="create">
+<div class="pl-head"><h2>New dataset</h2></div>
+<div class="pl-form">
+<label><span>Name</span><input name="name" required maxlength="128" placeholder="e.g. pin_matrix_smoke"></label>
+<label><span>Start from</span><select name="copy_from"><option value="">empty</option>{% for d in sets %}<option value="{{ d.id }}" {% if d.id == copy %}selected{% endif %}>copy of {{ d.dataset_name }}</option>{% endfor %}</select></label>
+</div>
+<div class="pl-foot"><button class="btn pri">Create dataset</button><a class="btn" href="?">Cancel</a></div>
+</form>
+
+{% elif chosen %}
+<div class="pl-card">
+<div class="pl-head"><h2>{{ chosen.dataset_name }}</h2>
+  <div class="pl-facts"><span>{{ rows|length }} row{{ rows|length|pluralize }}</span><span>{% if used_by %}used by {{ used_by|join:", " }}{% else %}not used{% endif %}</span></div>
+  <div class="pl-acts">
+    <details class="pl-menu"><summary class="btn sm" aria-label="More actions">⋯</summary><div>
+      <a href="?new=1&copy={{ chosen.id }}">Copy as new dataset</a>
+      {% if used_by %}<span class="off">Delete<small>a suite uses it</small></span>
+      {% else %}<form method="post">{% csrf_token %}<input type="hidden" name="id" value="{{ chosen.id }}"><button class="danger" name="do" value="delete" onclick="return confirm('Delete this dataset and its rows?')">Delete</button></form>{% endif %}
+    </div></details></div>
+</div>
+
+<h4>Rows</h4>
+<details class="pl-add" {% if not rows %}open{% endif %}><summary class="btn sm">+ Add row</summary>
+<form method="post" class="pl-form">{% csrf_token %}<input type="hidden" name="id" value="{{ chosen.id }}">
+<label><span>PIN setting</span><select name="pin_state">{% for p in pin_settings %}<option>{{ p }}</option>{% endfor %}</select></label>
+<label><span>PIN from age</span><input name="pin_age" type="number" min="0" max="18"></label>
+<label><span>PIN window</span><select name="always"><option value="">–</option><option value="1">around the clock</option><option value="0">06-20</option></select></label>
+<label><span>Time window</span><input name="window" required list="windows" placeholder="06:00-20:00"></label>
+<label><span>Content age</span><input name="content_age" type="number" min="0" max="18" required></label>
+<label><span>PIN expected</span><select name="pin_expected"><option value="1">yes</option><option value="0">no</option></select></label>
+<label><span>Priority</span><input name="priority" type="number" min="1" max="10"></label>
+<label><span>&nbsp;</span><button class="btn pri sm" name="do" value="add">Add</button></label></form></details>
+<datalist id="windows">{% for w in windows %}<option value="{{ w }}">{% endfor %}</datalist>
+{% if rows %}<details class="pl-rows" {% if rows|length <= 10 %}open{% endif %}><summary>Show the {{ rows|length }} row{{ rows|length|pluralize }}</summary><div class="scroll tall"><table class="t l"><tr><th>PIN</th><th>from</th><th>PIN window</th><th>Time window</th><th>Content</th><th>PIN expected</th><th>Priority</th><th></th></tr>
+{% for r in rows %}<tr><td>{{ r.pin_state }}</td><td>{{ r.pin_age|default_if_none:"" }}</td><td>{% if r.pin_viewing_window_always == 1 %}around the clock{% elif r.pin_viewing_window_always == 0 %}06-20{% endif %}</td><td>{{ r.test_time_window }}</td><td>{{ r.test_content_age }}</td><td>{{ r.test_pin_expected|yesno:"yes,no" }}</td><td>{{ r.priority|default_if_none:"" }}</td><td><form method="post">{% csrf_token %}<input type="hidden" name="id" value="{{ chosen.id }}"><input type="hidden" name="row" value="{{ r.id }}"><button class="lk" name="do" value="remove" title="Remove this row">✕</button></form></td></tr>{% endfor %}</table></div></details>{% endif %}
+<p class="pl-note">A cycle copies these rows when it is made; later changes don't touch existing cycles.</p>
+</div>
+{% endif %}
+{% endblock %}

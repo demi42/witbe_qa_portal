@@ -1,0 +1,11 @@
+{% extends "planner/_base.html" %}
+{% load reports_extras %}
+{% block title %}Labels — QA Portal{% endblock %}
+{% block planner %}
+<form method="post">{% csrf_token %}
+<div class="acts" style="margin-bottom:12px"><button class="btn pri">Save labels</button></div>
+<p class="m">A cycle gets its group from its suite (test group, set in the Planner). Here: old cron schedules, which have no suite, and the feature of each script.</p>
+<div class="c"><h3>Old cron schedules</h3><div class="scroll"><table class="t l"><tr><th>Script</th><th>Devices</th><th>Cron</th><th>Active</th><th>Run group</th></tr>{% for s, value in schedules %}<tr><td>{{ s.id }} {{ s.script }}</td><td>{{ s.devices }}</td><td>{{ s.cron|default:"" }}</td><td>{{ s.active|yesno }}</td><td>{% include "reports/_choose.html" with name="schedule_id" pk=s.id %}</td></tr>{% empty %}<tr><td class="m">none</td></tr>{% endfor %}</table></div></div>
+<div class="c"><h3>Scripts</h3><datalist id="known">{% for f in known_features %}<option value="{{ f }}">{% endfor %}</datalist><div class="scroll"><table class="t l"><tr><th>Script</th><th>Type</th><th>Feature</th><th>P1</th><th>Hide</th></tr>{% for s, info, label in scripts %}<tr><td>{{ s }}</td><td>{{ info.type }}</td><td><input name="feature:{{ s }}" list="known" maxlength="60" value="{{ label.feature|default:'' }}" aria-label="Feature"></td><td><input type="checkbox" name="p1:{{ s }}" {% if label.is_p1 %}checked{% endif %} aria-label="P1"></td><td><input type="checkbox" name="hidden:{{ s }}" {% if label.hidden %}checked{% endif %} aria-label="Hide"></td></tr>{% empty %}<tr><td class="m">none</td></tr>{% endfor %}</table></div></div>
+</form>
+{% endblock %}

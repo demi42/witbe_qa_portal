@@ -1,0 +1,15 @@
+<div class="pl-find">
+  <div class="pl-box"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    <input id="pl-q" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="pl-drop" aria-label="Find a {{ find.one }}" placeholder="Find a {{ find.one }}…" data-one="{{ find.one }}">
+    <div class="pl-drop" id="pl-drop" role="listbox"></div></div>
+  <a class="btn pri" href="?new=1">+ New {{ find.one }}</a>
+</div>
+{% if not chosen and not new %}
+<div class="pl-chips">
+  {% for f in find.filters %}<button type="button" class="chip" data-filter="{{ f.statuses }}" aria-pressed="false"><i class="dot round {{ f.tone }}"></i>{{ f.label }}<em>{{ f.count }}</em></button>{% endfor %}
+  {% if find.recent %}<span class="m">recent:</span>{% for id, name in find.recent %}<a class="chip" href="?id={{ id }}">{{ name }}</a>{% endfor %}{% endif %}
+</div>
+<div class="pl-empty"><svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+  <div>{% if find.items %}Search{% if find.recent %}, pick a recent one,{% endif %} or make a new {{ find.one }}.{% else %}No {{ find.one }} yet.{% endif %}</div></div>
+{% else %}<a class="pl-back" href="?">‹ back</a>{% endif %}
+{{ find.items|json_script:"pl-items" }}

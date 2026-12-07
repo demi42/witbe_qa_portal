@@ -1,0 +1,9 @@
+{% extends "reports/base.html" %}
+{% block title %}Setup{% endblock %}
+{% block content %}
+<div class="c"><h3>The portal cannot read the Witbe database</h3>
+<p><code>{{ error }}</code></p>
+<ol><li>Copy <code>.env.example</code> to <code>.env</code> and fill in <code>WITBE_DB_*</code>.</li>
+<li>Create the read-only user with the grants in that file. They leave out passwords and PINs.</li>
+<li>Run <code>python manage.py witbe_check</code>.</li></ol></div>
+{% endblock %}

@@ -1,0 +1,61 @@
+{% extends "planner/_base.html" %}
+{% block planner %}
+{% include "planner/_find.html" %}
+
+{% if new %}
+<div class="pl-card">
+<div class="pl-head"><h2>New cycle</h2></div>
+<form method="get" class="pl-form"><input type="hidden" name="new" value="1">
+<label class="wide"><span>Suite</span><select name="suite" onchange="this.form.submit()">{% for s in suites %}<option value="{{ s.id }}" {% if s == suite %}selected{% endif %}>{{ s.suite_name }} · {{ s.witbe_model }}{% if s.test_group %} · {{ s.test_group }}{% endif %}</option>{% endfor %}</select></label>
+<noscript><button class="btn">Choose</button></noscript></form>
+{% if suite %}<form method="post">{% csrf_token %}<input type="hidden" name="suite" value="{{ suite.id }}">
+<div class="pl-form">
+<label><span>Version <i class="pl-i" title="Versions found on devices of model {{ suite.witbe_model }}{% if suite.provider %} with {{ suite.provider }}{% endif %}">i</i></span><input id="pl-version" name="version" required maxlength="128" value="{{ versions.0.0|default:'' }}">
+  {% if versions %}<span class="pl-sugg">{% for v, n in versions %}<button type="button" data-fill="pl-version" data-value="{{ v }}">{{ v }} · {{ n }}</button>{% endfor %}</span>{% else %}<small class="m">No matching device has a version</small>{% endif %}</label>
+<label class="pl-when"><span>Start</span><span class="pl-toggle"><input type="radio" name="when" value="now" id="w-now" checked><label for="w-now">Now</label><input type="radio" name="when" value="later" id="w-later"><label for="w-later">Later</label></span>
+  <input type="datetime-local" name="start" min="{{ now }}" aria-label="Start time"></label>
+<label><span>Deadline <i class="pl-i" title="No test starts in the last 15 minutes before it{% if has_dataset %}. Needed: dataset rows are retried until the deadline{% endif %}">i</i></span><input type="datetime-local" name="deadline" {% if has_dataset %}required{% endif %}></label>
+</div>
+<details class="pl-opt"><summary>More options</summary><div class="pl-form">
+<label><span>Name</span><input name="name" required maxlength="128" value="{{ suite.suite_name }}"></label>
+<label><span>Priority <i class="pl-i" title="1 to 10. Empty: the suite's">i</i></span><input type="number" name="priority" min="1" max="10" placeholder="the suite's"></label>
+</div></details>
+<div class="pl-foot"><button class="btn pri" name="do" value="create">Create cycle</button><a class="btn" href="?">Cancel</a>
+  <span class="m">One row per script{% if has_dataset %} and dataset row{% endif %}, in suite order.</span></div>
+</form>{% endif %}
+</div>
+
+{% elif chosen %}
+<div class="pl-card">
+<div class="pl-head"><h2>{{ chosen.cycle_name }}</h2>
+  <div class="pl-facts"><span><b class="tag st-{{ chosen.cycle_status|lower }}">{{ chosen.cycle_status }}</b></span><span>{{ chosen.software_version }}</span><span>{{ suite_of.suite_name|default:"?" }}{% if suite_of.witbe_model %} · {{ suite_of.witbe_model }}{% endif %}</span>
+    {% if chosen.scheduled_start %}<span>start {{ chosen.scheduled_start|date:"d M H:i" }}</span>{% endif %}{% if chosen.deadline %}<span>deadline {{ chosen.deadline|date:"d M H:i" }}</span>{% endif %}<span>priority {{ chosen.priority|default:5 }}</span>{% if chosen.plan_id %}<span>plan {{ chosen.plan_id }}</span>{% endif %}</div>
+  <div class="pl-acts"><a class="btn sm" href="?id={{ chosen.id }}&edit=1">Edit</a>
+    <details class="pl-menu"><summary class="btn sm" aria-label="More actions">⋯</summary><div>
+      {% if chosen.cycle_status == 'New' or chosen.cycle_status == 'Running' or chosen.cycle_status == 'Paused' %}<form method="post">{% csrf_token %}<input type="hidden" name="id" value="{{ chosen.id }}"><input type="hidden" name="deadline" value="{{ chosen.deadline|date:'Y-m-d\TH:i' }}"><input type="hidden" name="priority" value="{{ chosen.priority|default_if_none:'' }}">
+        {% if chosen.cycle_status == 'Paused' %}<input type="hidden" name="state" value="resume"><button name="do" value="update">Resume</button>{% else %}<input type="hidden" name="state" value="pause"><button name="do" value="update">Pause</button>{% endif %}</form>{% endif %}
+      {% if suite_of %}<a href="?suite={{ suite_of.id }}">New cycle of this suite</a>{% endif %}
+      {% if ran %}<span class="off">Delete<small>it has run</small></span>
+      {% else %}<form method="post">{% csrf_token %}<input type="hidden" name="id" value="{{ chosen.id }}"><button class="danger" name="do" value="delete" onclick="return confirm('Delete this cycle and its rows?')">Delete</button></form>{% endif %}
+    </div></details></div>
+</div>
+
+{% if edit %}<form method="post" class="pl-edit">{% csrf_token %}<input type="hidden" name="id" value="{{ chosen.id }}">
+<p class="pl-note">Deadline and priority can change; the rest is fixed once the cycle exists.</p>
+<div class="pl-form">
+<label><span>Deadline <i class="pl-i" title="No test starts in the last 15 minutes before it">i</i></span><input type="datetime-local" name="deadline" value="{{ chosen.deadline|date:'Y-m-d\TH:i' }}"></label>
+<label><span>Priority</span><input type="number" name="priority" min="1" max="10" value="{{ chosen.priority|default_if_none:'' }}"></label>
+</div>
+<div class="pl-foot"><button class="btn pri" name="do" value="update">Save</button><a class="btn" href="?id={{ chosen.id }}">Cancel</a></div></form>{% endif %}
+
+<h4>Progress<span class="r">{{ done }} of {{ rows|length }} done</span></h4>
+<div class="pl-prog">{% for k, label, n, pct in progress %}<i class="{{ k }}" style="width:{{ pct|floatformat:2 }}%" title="{{ n }} {{ label }}"></i>{% endfor %}</div>
+<div class="pl-legend">{% for k, label, n, pct in progress %}<span><i class="dot round {{ k }}"></i>{{ n }} {{ label }}</span>{% endfor %}</div>
+{% if rows %}<details class="pl-rows"><summary>Show the {{ rows|length }} row{{ rows|length|pluralize }}</summary>
+<div class="scroll tall"><table class="t l"><tr><th>#</th><th>Script</th><th>Dataset values</th><th>Started</th><th>Result</th><th></th></tr>
+{% for r in rows %}<tr><td class="m">{{ r.id }}</td><td>{{ r.script_name|cut:"Scripts/" }}</td><td class="m">{% if r.test_time_window %}{{ r.pin_state }}{% if r.pin_age is not None %} PIN {{ r.pin_age }}{% endif %}, {{ r.test_content_age }}+, {{ r.test_time_window }}{% if r.test_pin_expected %}, PIN expected{% endif %}{% endif %}</td>
+<td class="nw">{{ r.start_time|date:"d M H:i" }}</td><td class="nw">{% if r.jenkins_url %}{% if r.result_id and r.result_id > 0 %}<a href="{% url 'reports:run' r.result_id %}">{{ r.result_status|default:"?" }}</a>{% else %}{{ r.result_status|default:r.jenkins_status|default:"running" }}{% endif %}{% else %}<span class="m">waiting</span>{% endif %}</td>
+<td>{% if r.jenkins_url %}<form method="post">{% csrf_token %}<input type="hidden" name="id" value="{{ chosen.id }}"><input type="hidden" name="row" value="{{ r.id }}"><button class="lk" name="do" value="rerun" title="Adds a new waiting copy of this row">Run again</button></form>{% endif %}</td></tr>{% endfor %}</table></div></details>{% endif %}
+</div>
+{% endif %}
+{% endblock %}

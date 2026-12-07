@@ -1,0 +1,46 @@
+{% load static %}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in — QA Portal</title>
+<link rel="stylesheet" href="{% static 'portal/style.css' %}">
+</head>
+<body>
+
+<div class="signin">
+  <form class="card signin-card" method="post" action="{% url 'portal:login' %}">
+    {% csrf_token %}
+
+    <div class="signin-brand">QA Portal</div>
+    <p class="small muted" style="margin:0 0 18px">Automation test results</p>
+
+    {% if form.errors %}
+      <div class="banner" style="margin:0 0 16px">
+        <span>⚠</span>
+        <div>That username and password do not match an active account.</div>
+      </div>
+    {% endif %}
+
+    <label class="fld">
+      <span>Email</span>
+      <input type="text" name="username" autocomplete="username" autofocus required
+             value="{{ form.username.value|default:'' }}">
+    </label>
+
+    <label class="fld">
+      <span>Password</span>
+      <input type="password" name="password" autocomplete="current-password" required>
+    </label>
+
+    <button class="btn primary" type="submit" style="width:100%;margin-top:6px">Sign in</button>
+    {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+
+    <p class="small muted" style="margin:18px 0 0">
+      No account? Accounts are created by an administrator.
+    </p>
+  </form>
+</div>
+
+</body>
+</html>

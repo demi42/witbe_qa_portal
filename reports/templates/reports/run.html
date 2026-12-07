@@ -1,0 +1,14 @@
+{% extends "reports/base.html" %}
+{% load reports_extras %}
+{% block title %}{{ case.name }} — QA Portal{% endblock %}
+{% block content %}
+<div class="crumb"><a href="{% go 'home' %}">Home</a> › {% if run.group != 'other' %}<a href="{% go 'group' run.group %}">{{ run.group.label }}</a> › {% endif %}<a href="{% go 'feature' type=case.type feature=case.feature %}">{{ case.type }} / {{ case.feature }}</a> › <b>{{ case.name }}</b></div>
+<div class="g g12"><div class="c"><div class="k"><i class="mk big {{ run.status }}">{{ run.status|mark }}</i> {% if run.status == 'W' %}Running{% elif run.status == 'P' %}Passed{% elif run.status == 'F' %}Failed{% else %}Incomplete{% endif %}</div>
+{% if note %}<p>{{ note }}</p>{% endif %}
+<p>{% if run.build %}<span class="tag">build {{ run.build }}</span> {% endif %}<span class="tag">{{ run.device }}</span> <span class="tag">{{ run.model }}</span> <span class="tag">{{ run.group.label }}</span> {% if run.raw_status and run.status == 'I' %}<span class="tag">{{ run.raw_status }}</span>{% endif %}{% if run.pin_expected is not None %}<span class="tag">PIN expected: {{ run.pin_expected|yesno }}</span>{% endif %}</p>
+<div class="lab">{{ run.started|date:"d M Y H:i" }} <span class="r">{{ run.seconds|duration }}</span></div>
+{% if attempts|length > 1 %}<div class="lab" style="margin-top:12px">Attempts</div>{% for a in attempts %}<a class="sq sm {{ a.status }}" {% if a.result_id %}href="{% go 'run' a.result_id %}"{% endif %} title="{{ a.started|date:'d M H:i' }}">{{ a.status|mark }}</a> {% endfor %}{% endif %}
+<p>{% if run.result_id %}<a class="btn" href="{% url 'reports:logs' run.result_id %}">Steps and logs</a> {% endif %}{% if run.link %}<a class="btn" href="{{ run.link }}" rel="noopener noreferrer">Jenkins</a>{% endif %}</p></div>
+<div class="c"><h3>History</h3>{% for g, cells in history %}<div class="lab">{{ g.label }}</div><div class="hist">{% for b, o in cells %}<a class="sq {{ o.status|default:'W' }}" {% if o.run.result_id %}href="{% go 'run' o.run.result_id %}"{% endif %} title="{{ b.label }}{% if o.run.build %}, build {{ o.run.build }}{% endif %}">{% if o %}{{ o.status|mark }}{% endif %}</a>{% endfor %}</div><div class="hist m">{% for b, o in cells %}<span>{{ b.label }}</span>{% endfor %}</div>{% endfor %}{% include "reports/_legend.html" %}</div></div>
+<div class="c"><h3>Steps</h3><div class="scroll"><table class="t l">{% for s in steps %}<tr><td class="m">{{ s.step_idx }}</td><td>{{ s.step_name }}</td><td class="m wrap">{{ s.step_comment|default:""|truncatechars:300 }}</td><td class="nw">{% if s.step_status == 'Passed' %}<i class="mk P">✓</i>{% elif s.step_status == 'Failed' %}<i class="mk F">✕</i>{% else %}<span class="m">{{ s.step_status }}</span>{% endif %}</td></tr>{% empty %}<tr><td class="m">No steps.</td></tr>{% endfor %}</table></div></div>
+{% endblock %}

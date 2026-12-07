@@ -1,0 +1,16 @@
+.env
+.venv/
+__pycache__/
+*.py[cod]
+*.sqlite3
+staticfiles/
+discovery*.json
+.ruff_cache/
+old-portal-*.zip
+data/
+
+# local only: notes, docs, editor and agent files
+*.md
+docs/
+.idea/
+.claude/

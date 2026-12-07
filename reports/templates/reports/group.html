@@ -1,0 +1,29 @@
+{% extends "reports/base.html" %}
+{% load reports_extras %}
+{% block title %}{{ group.label }} — QA Portal{% endblock %}
+{% block content %}
+<div class="crumb"><a href="{% go 'home' %}">Home</a> › <b>{{ group.label }}</b>
+{% if not empty %}<span class="r">{% with batches=picker %}{% include "reports/_pick.html" %}{% endwith %}
+<span class="seg"><a href="{% here view='' %}" {% if not view %}aria-current="true"{% endif %}>Charts</a><a href="{% here view='table' %}" {% if view == 'table' %}aria-current="true"{% endif %}>Table</a></span></span>{% endif %}</div>
+{% if empty %}<div class="c m">No {{ group.label|lower }} runs in this period.</div>{% else %}
+{% if view == 'table' %}
+<div class="c"><div class="scroll"><table class="t"><tr><th>Test type / feature</th><th>Pass rate</th><th>vs {{ other.label|default:"—" }}</th><th>Passed</th><th>Failed</th><th>Incomplete</th><th>Not run</th><th>Flaky</th></tr>
+{% for t in tiles %}{% for f in t.features %}<tr><td><a href="{% go 'tests' group.value type=t.type feature=f.feature b=batch.key o=other.key %}">{{ t.type }} / {{ f.feature }}</a></td><td>{{ f.summary.rate|pct }}</td><td class="d {{ f.delta|delta_tone }}">{{ f.delta|delta }}</td><td>{{ f.summary.tally.P }}</td><td>{{ f.summary.tally.F }}</td><td>{{ f.summary.tally.I }}</td><td>{{ f.summary.tally.W }}</td><td>{{ f.flaky }}</td></tr>{% endfor %}{% endfor %}</table></div></div>
+{% else %}
+<div class="g g12"><div class="c row">{% include "reports/_ring.html" with s=summary %}<div><div class="lab">{{ batch.label }}</div>{% if batch.builds %}<div class="lab">build {{ batch.builds|join:" / " }}</div>{% endif %}<div class="lab">{{ summary.tally.done|floatformat:0 }}% finished</div>{% if summary.p1_failed %}<div class="lab dn">P1 failed: {{ summary.p1_failed|join:", " }}</div>{% endif %}</div></div>
+<div class="c"><h3>Per {{ unit }}</h3>{% include "reports/_trend.html" with link=1 %}</div></div>
+<div class="g g4">
+<div class="c"><div class="lab"><i class="dot F"></i>▼ Newly broken<span class="r">vs {{ other.label|default:"—" }}</span></div><div class="k">{{ compare.broken|length }}</div>{% for o in compare.broken|slice:":4" %}<div class="m ell">{% if o.run.result_id %}<a href="{% go 'run' o.run.result_id %}">{{ o.case.name }}</a>{% else %}{{ o.case.name }}{% endif %}</div>{% endfor %}</div>
+<div class="c"><div class="lab"><i class="dot P"></i>▲ Fixed</div><div class="k">{{ compare.fixed|length }}</div></div>
+<div class="c"><div class="lab"><i class="dot I"></i>= Still failing</div><div class="k">{{ compare.still|length }}</div></div>
+<div class="c" title="No verdict in one of the two"><div class="lab"><i class="dot W"></i>? Not comparable</div><div class="k">{{ compare.unknown|length }}</div></div></div>
+<div class="g g3"><div class="c"><h3>Platform</h3>{% for f, t in families %}<div class="lab">{{ f }}<span class="r">{{ t.rate|pct }}</span></div>{% include "reports/_stack.html" with tally=t %}{% endfor %}</div>
+<div class="c"><h3>Failed or incomplete at</h3>{% for reason, n in reasons %}<div class="lab"><span class="ell">{{ reason|default:"unknown" }}</span><span class="r"><b>{{ n }}</b></span></div><div class="sb"><i class="acc" style="width:{{ n|share:reasons_max|floatformat:0 }}%"></i></div>{% empty %}<div class="m">nothing</div>{% endfor %}</div>
+<div class="c"><h3>Result</h3>{% include "reports/_stack.html" with tally=summary.tally %}{% include "reports/_legend.html" %}<div class="lab" style="margin-top:10px"><b>~</b> Flaky<span class="r"><b>{{ flaky }}</b></span></div></div></div>
+<div class="g g3">{% for t in tiles %}{% include "reports/_tile.html" %}{% endfor %}</div>
+{% for t in tiles %}{% if t.open %}<h3 class="sec">{{ t.type }}</h3><div class="g g4">{% for f in t.features %}{% with t=f %}{% include "reports/_tile.html" %}{% endwith %}{% endfor %}</div>{% endif %}{% endfor %}
+{% endif %}
+{% if perms.portal.export_report or perms.portal.send_report %}<div class="bar2">{% if perms.portal.export_report %}<span class="m">Download</span>{% for fmt, label in formats %}<a class="btn" href="{% go 'export' group.value fmt b=batch.key o=other.key %}">{{ label }}</a>{% endfor %}{% endif %}
+{% if perms.portal.send_report %}<form method="post" action="{% url 'reports:email' group.value %}">{% csrf_token %}<input type="hidden" name="b" value="{{ batch.key }}">{% if other %}<input type="hidden" name="o" value="{{ other.key }}">{% endif %}{% for k, v in filters.items %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}<button class="btn" title="With the PDF, to {{ user.email|default:'your account address' }}">Email to me</button></form>{% endif %}</div>{% endif %}
+{% endif %}
+{% endblock %}

@@ -1,0 +1,19 @@
+{% extends "reports/base.html" %}
+{% load reports_extras %}
+{% block title %}Builds — QA Portal{% endblock %}
+{% block content %}
+<div class="crumb"><a href="{% go 'home' %}">Home</a> › <b>Builds</b>
+{% if not empty %}<span class="r"><form method="get" class="filters">{% for k, v in filters.items %}{% if v %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endif %}{% endfor %}
+<label>Build <select name="v" onchange="this.form.submit()">{% for b in choices %}<option {% if b == build %}selected{% endif %}>{{ b }}</option>{% endfor %}</select></label>
+<label>vs <select name="w" onchange="this.form.submit()"><option value="">—</option>{% for b in choices %}{% if b != build %}<option value="{{ b }}" {% if b == other %}selected{% endif %}>{{ b }}{% if b == report.production %} (production){% endif %}</option>{% endif %}{% endfor %}</select></label><noscript><button class="btn">Show</button></noscript></form></span>{% endif %}</div>
+{% if empty %}<div class="c m">No grouped run carries a build yet.</div>{% else %}
+<div class="g g3">{% for r in rows %}<div class="c"><h3>{{ r.group.label }}<span class="r d {{ r.delta|delta_tone }}">{{ r.delta|delta }}</span></h3>
+<div class="row">{% include "reports/_ring.html" with s=r.summary %}<div class="grow">
+<a class="lab" href="{% go 'tests' r.group.value b=r.batch.key o=r.other.key %}">{{ r.summary.tally.P }} / {{ r.summary.tally.results }} passed · {{ r.summary.tally.total }} tests</a>
+{% include "reports/_stack.html" with tally=r.summary.tally %}
+<div class="lab">▼ {{ r.compare.broken|length }} broken · ▲ {{ r.compare.fixed|length }} fixed{% if r.summary.p1_failed %}<span class="r d dn">P1 failed</span>{% endif %}</div></div></div>
+{% for t, s in r.types %}<a class="lab" style="margin-top:8px" href="{% go 'tests' r.group.value type=t b=r.batch.key o=r.other.key %}">{{ t }}<span class="r"><b class="t{{ s.tone }}">{{ s.rate|pct }}</b> <span class="m">{{ s.tally.P }}/{{ s.tally.results }}</span></span></a>{% endfor %}
+</div>{% empty %}<div class="c m">No group ran on {{ build }}.</div>{% endfor %}</div>
+<p class="m">Every run of a group on this build counts, whatever day it ran. Compared only where both builds have a verdict.</p>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,15 @@
+{% autoescape off %}{{ data.title }}
+{{ data.meta }}
+
+Health {{ health }} ({{ data.summary.verdict }}){% if data.other %}, change {{ change }}{% endif %}
+{% if data.summary.p1_failed %}P1 failed: {{ data.summary.p1_failed|join:", " }}
+{% endif %}{% if data.other %}{{ data.broken }} newly broken, {{ data.fixed }} fixed
+{% endif %}
+{% for name, rate, change, v in types %}{{ name }}: {{ rate }} ({{ v.tally.P }}/{{ v.tally.verdicts }}), change {{ change }}
+{% endfor %}{% if failing %}
+Failed:
+{% for o in failing %}- {{ o.case.name }}{% if o.note %}: {{ o.note }}{% endif %}
+{% endfor %}{% if more %}and {{ more }} more
+{% endif %}{% endif %}{% if link %}
+{{ link }}
+{% endif %}{% endautoescape %}

@@ -1,0 +1,52 @@
+{% extends "planner/_base.html" %}
+{% block planner %}
+{% include "planner/_find.html" %}
+
+{% if new or chosen and edit %}
+<form method="post" class="pl-card">{% csrf_token %}
+<div class="pl-head"><h2>{% if chosen %}Edit {{ chosen.suite_name }}{% else %}New suite{% endif %}</h2></div>
+<input type="hidden" name="do" value="{{ chosen|yesno:'update,create' }}">{% if chosen %}<input type="hidden" name="id" value="{{ chosen.id }}">{% endif %}
+<div class="pl-form">
+<label><span>Name</span><input name="name" required maxlength="128" value="{{ chosen.suite_name|default:'' }}" placeholder="e.g. Daily AT smoke"></label>
+<label><span>Model</span><input name="model" required maxlength="128" list="models" value="{{ chosen.witbe_model|default:'' }}"></label>
+<label><span>Group <i class="pl-i" title="Its runs appear under this group on the report">i</i></span><input name="group" maxlength="32" list="groups" value="{{ chosen.test_group|default:'' }}"></label>
+</div>
+<details class="pl-opt" {% if chosen.provider or chosen.priority %}open{% endif %}><summary>More options</summary><div class="pl-form">
+<label><span>App / provider <i class="pl-i" title="Empty: any device of the model">i</i></span><input name="provider" maxlength="32" list="providers" value="{{ chosen.provider|default:'' }}" placeholder="any"></label>
+<label><span>Priority <i class="pl-i" title="1 to 10, 1 runs first. Empty: 5">i</i></span><input name="priority" type="number" min="1" max="10" value="{{ chosen.priority|default_if_none:'' }}" placeholder="5"></label>
+</div></details>
+<div class="pl-foot"><button class="btn pri">{{ chosen|yesno:'Save,Create suite' }}</button><a class="btn" href="?{% if chosen %}id={{ chosen.id }}{% endif %}">Cancel</a></div>
+</form>
+
+{% elif chosen %}
+<div class="pl-card">
+<div class="pl-head"><h2>{{ chosen.suite_name }}</h2>
+  <div class="pl-facts">{% if chosen.test_group %}<span><b class="tag">{{ chosen.test_group }}</b></span>{% else %}<span><b class="tag warn" title="Its results count as Other">no group</b></span>{% endif %}<span>{{ chosen.witbe_model }}</span><span>{{ chosen.provider|default:"any app" }}</span><span>priority {{ chosen.priority|default:5 }}</span></div>
+  <div class="pl-acts"><a class="btn sm" href="?id={{ chosen.id }}&edit=1">Edit</a>
+    <details class="pl-menu"><summary class="btn sm" aria-label="More actions">⋯</summary><div>
+      <a href="{% url 'planner:cycles' %}?suite={{ chosen.id }}">Make a cycle now</a>
+      {% if cycles %}<span class="off">Delete<small>{{ cycles }} cycle{{ cycles|pluralize }} use it</small></span>
+      {% else %}<form method="post">{% csrf_token %}<input type="hidden" name="id" value="{{ chosen.id }}"><button class="danger" name="do" value="delete" onclick="return confirm('Delete this suite?')">Delete</button></form>{% endif %}
+    </div></details></div>
+</div>
+
+<h4>Scripts, in the order they run<span class="r">{{ rows|length }}</span></h4>
+{% if rows %}<ol class="pl-steps">{% for r, missing in rows %}<li><code title="{{ r.script_name }}">{{ r.script_name|cut:"Scripts/" }}</code>{% if r.dataset_name %}<b class="tag">{{ r.dataset_name }}</b>{% endif %}
+  <form method="post" class="x" style="order:3">{% csrf_token %}<input type="hidden" name="id" value="{{ chosen.id }}"><input type="hidden" name="row" value="{{ r.id }}"><button name="do" value="remove" title="Remove from the suite" onclick="return confirm('Remove this script from the suite?')">✕</button></form>
+  {% if missing %}<details class="pl-missing"><summary title="This path is not in the python-scripts checkout">not found · replace</summary><form method="post">{% csrf_token %}<input type="hidden" name="id" value="{{ chosen.id }}"><input type="hidden" name="row" value="{{ r.id }}"><input name="script" list="scripts" required aria-label="New script path"> <button class="btn sm" name="do" value="replace">Replace</button></form></details>{% endif %}</li>{% endfor %}</ol>
+{% else %}<p class="m">No scripts yet.</p>{% endif %}
+<details class="pl-add" {% if not rows %}open{% endif %}><summary class="btn sm">+ Add script</summary>
+<form method="post" class="pl-form">{% csrf_token %}<input type="hidden" name="id" value="{{ chosen.id }}">
+<label class="wide"><span>Script</span><input name="script" list="scripts" required placeholder="type to search python-scripts"></label>
+<label><span>Dataset</span><select name="dataset"><option value="">none</option>{% for d in datasets %}<option>{{ d }}</option>{% endfor %}</select></label>
+<label><span>&nbsp;</span><button class="btn pri sm" name="do" value="add">Add</button></label></form></details>
+{% if not repo %}<p class="m">Set PYTHON_SCRIPTS_DIR in .env to search the python-scripts checkout and see paths that no longer exist.</p>{% endif %}
+<p class="pl-note">Changes apply to cycles made from now on.</p>
+</div>
+{% endif %}
+
+<datalist id="models">{% for m in models %}<option value="{{ m }}">{% endfor %}</datalist>
+<datalist id="providers">{% for p in providers %}<option value="{{ p }}">{% endfor %}</datalist>
+<datalist id="groups">{% for g in group_names %}<option value="{{ g }}">{% endfor %}</datalist>
+<datalist id="scripts">{% for s in scripts %}<option value="{{ s }}">{% endfor %}</datalist>
+{% endblock %}

@@ -1,0 +1,38 @@
+{% extends "reports/base.html" %}
+{% load reports_extras %}
+{% block title %}{{ row.id }} {{ row.name }} — QA Portal{% endblock %}
+{% block content %}
+<div class="crumb"><a href="{% url 'reports:results' %}">Results</a> › <b>{{ row.id }} · {{ row.name }}</b>
+  {% if in_report %}<span class="r"><a class="btn sm" href="{% url 'reports:run' row.id %}">History in the report</a></span>{% endif %}</div>
+<div class="c lg-head">
+  <div class="k"><i class="mk big {{ row.mark }}">{{ row.mark|mark }}</i> {{ row.status|default:"Running" }}</div>
+  <p><span class="tag">{{ row.device }}</span> <span class="tag">{{ row.model }}</span>{% if row.provider %} <span class="tag">{{ row.provider }}</span>{% endif %}{% if row.version %} <span class="tag">version {{ row.version }}</span>{% endif %}</p>
+  <div class="lab">{{ row.started|date:"d M Y H:i:s" }}{% if row.ended %} – {{ row.ended|date:"H:i:s" }} <span class="m">{{ row.seconds|duration }}</span>{% else %} <span class="m">still running</span>{% endif %}</div>
+  <div class="lab"><span class="m">{{ row.script }}</span></div>
+  <p class="rs-links">{% for label, url in row.links %}<a class="btn sm" href="{{ url }}" target="_blank" rel="noopener noreferrer">{{ label }}</a>{% endfor %}</p>
+</div>
+<div class="c"><h3>Steps <span class="r"><button type="button" class="lk" id="all-details">Show every line</button></span></h3>
+<div class="scroll"><table class="t l lg" id="steps"><tr><th></th><th>Time</th><th>Step</th><th>Status</th><th>Screen</th><th>Comment</th>{% if row.video %}<th>Video</th>{% endif %}<th>#</th></tr>
+{% for s in steps %}
+{% for d in s.details %}<tr class="lg-d" data-of="{{ s.idx }}" hidden>{% include "reports/_step.html" with s=d %}</tr>{% endfor %}
+<tr class="lg-s{% if s.status == 'Failed' %} bad{% endif %}"><td>{% if s.details %}<button type="button" class="lg-x" data-for="{{ s.idx }}" aria-expanded="false" title="{{ s.details|length }} line{{ s.details|length|pluralize }} before this step">+{{ s.details|length }}</button>{% endif %}</td>{% include "reports/_step.html" %}</tr>
+{% empty %}<tr><td colspan="8" class="m">No steps recorded.</td></tr>{% endfor %}
+</table></div></div>
+<script>
+(function () {
+  function toggle(btn, open) {
+    btn.setAttribute("aria-expanded", open);
+    document.querySelectorAll('#steps tr[data-of="' + btn.dataset.for + '"]').forEach(function (tr) { tr.hidden = !open; });
+  }
+  document.querySelectorAll("#steps .lg-x").forEach(function (b) {
+    b.addEventListener("click", function () { toggle(b, b.getAttribute("aria-expanded") !== "true"); });
+  });
+  var all = document.getElementById("all-details"), open = false;
+  all.addEventListener("click", function () {
+    open = !open;
+    all.textContent = open ? "Main steps only" : "Show every line";
+    document.querySelectorAll("#steps .lg-x").forEach(function (b) { toggle(b, open); });
+  });
+})();
+</script>
+{% endblock %}

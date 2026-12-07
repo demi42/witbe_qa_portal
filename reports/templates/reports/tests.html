@@ -1,0 +1,16 @@
+{% extends "reports/base.html" %}
+{% load reports_extras %}
+{% block title %}{{ group.label }} tests — QA Portal{% endblock %}
+{% block content %}
+<div class="crumb"><a href="{% go 'home' %}">Home</a> › <a href="{% go 'group' group.value b=batch.key o=other.key %}">{{ group.label }}</a>{% if type %} › {% if feature %}<a href="{% here feature='' s='' %}">{{ type }}</a> › <b>{{ feature }}</b>{% else %}<b>{{ type }}</b>{% endif %}{% endif %}
+{% if batch %}<span class="r">{% with batches=picker %}{% include "reports/_pick.html" %}{% endwith %}</span>{% endif %}</div>
+<div class="g g4">{% for k, label, n in counts %}<a class="c {% if status == k %}on{% endif %}" href="{% if status == k %}{% here s='' %}{% else %}{% here s=k %}{% endif %}"><div class="lab"><i class="dot {{ k }}"></i>{{ label }}</div><div class="k">{{ n }} <small>/ {{ total }}</small></div></a>{% endfor %}</div>
+<div class="c"><div class="scroll tall"><table class="t l"><tr><th>Test</th><th>Feature</th><th>Device</th><th>Build</th><th>Started</th><th>Duration</th><th>Attempts</th><th>Failed step</th><th>Status</th></tr>
+{% for o in outcomes %}<tr><td>{% if o.run.result_id %}<a href="{% go 'run' o.run.result_id %}">{{ o.case.name }}</a>{% else %}{{ o.case.name }}{% endif %}{% if o.case.p1 %} <span class="tag">P1</span>{% endif %}</td><td>{{ o.case.feature }}</td><td>{{ o.run.device|default:o.case.model }}</td><td>{{ o.run.build }}</td><td class="nw">{{ o.run.started|date:"d M H:i" }}</td><td>{{ o.run.seconds|duration }}</td><td>{{ o.attempts|length|default:"" }}{% if o.flaky %} <b title="passed and failed">~</b>{% endif %}</td><td>{{ o.note }}</td><td class="nw">{% include "reports/_status.html" %}</td></tr>{% empty %}<tr><td colspan="9" class="m">No tests.</td></tr>{% endfor %}</table></div></div>
+{% if trend %}<details class="c" {% if feature or type == 'Watershed' %}open{% endif %}><summary>Charts</summary>
+{% include "reports/_trend.html" with link=1 size="low" %}
+{% include "reports/_matrices.html" %}
+{% for s in series %}{% include "reports/_series.html" %}{% endfor %}
+{% if grid %}{% include "reports/_grid.html" %}{% endif %}
+{% include "reports/_legend.html" with flaky_note=1 %}</details>{% endif %}
+{% endblock %}
