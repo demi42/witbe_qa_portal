@@ -25,9 +25,8 @@ from witbesource import models as src
 
 LIST_SECONDS = 60
 STEPS_SECONDS = {True: 24 * 3600, False: 30}  # finished or not
-#: shown under the step they lead to, behind a "+": the screenshots and debug lines
-DETAIL_TYPES = {"screenshot"}
-DETAIL_LEVELS = {"DEBUG"}
+#: lines shown as pictures rather than steps
+DETAIL_TYPES = {"screenshot", "image"}
 #: RTLweb starts a step's clip this many seconds before the step
 LEAD = 20
 FILTERS = (("device", "Device"), ("model", "Model"), ("provider", "Provider"), ("version", "Version"),
@@ -185,9 +184,23 @@ class Step:
     comment: str
     image: str
     thumb: str
-    detail: bool
     offset: int | None = None  # seconds into the video
-    details: list = field(default_factory=list)
+    variant: str = ""  # set on the row run_step writes when a framework step ends
+    inner: tuple = ()  # the steps a step ran itself, by class name ("steps" in its comment)
+    data: dict = field(default_factory=dict)  # the comment, when it is a JSON object
+
+    @property
+    def failed(self):
+        return self.status == "Failed"
+
+    @property
+    def debug(self):
+        return self.level == "DEBUG"
+
+    @property
+    def shot(self):
+        """A screenshot line: shown as a picture, not as a step."""
+        return self.type in DETAIL_TYPES and not self.failed
 
     @property
     def pretty(self):
@@ -201,12 +214,158 @@ class Step:
         return text
 
     @property
+    def summary(self):
+        """The comment in one line: the reason, else what was false, else the plain values."""
+        if not self.data:
+            return (self.comment or "").strip().splitlines()[0][:160] if (self.comment or "").strip() else ""
+        for key in ("reason", "error", "message", "value"):
+            if self.data.get(key):
+                return str(self.data[key])[:160]
+        simple = {k: v for k, v in self.data.items()
+                  if k not in ("platform_variant", "success", "steps") and not isinstance(v, (dict, list))}
+        false = [k for k, v in simple.items() if v is False]
+        if self.failed and false:
+            return ", ".join(f"{k}: no" for k in false)[:160]
+        return ", ".join(f"{k}: {v}" for k, v in simple.items())[:160]
+
+    @property
     def long(self):
-        return len(self.comment or "") > 160
+        return len(self.comment or "") > 140 or "\n" in (self.comment or "")
 
 
-def steps(row: Row) -> list[Step]:
-    """Main steps, each holding the screenshot and debug lines that led to it."""
+@dataclass
+class Block:
+    """One framework step and the lines it logged while it ran.
+
+    run_step writes a step's row when the step ends, so its lines (taps, screenshots,
+    debug, sub-steps) are the rows right before it. Lines the test itself logged
+    between two steps land in the next step's block: the rows carry no start time
+    that would tell them apart.
+    """
+
+    step: Step | None  # None: lines no step closed
+    lines: list = field(default_factory=list)
+    children: list = field(default_factory=list)  # steps this step ran itself (cleanup, STB setup)
+    seconds: float | None = None  # since the step before it ended
+
+    @property
+    def title(self):
+        return self.step.name if self.step else (self.lines[0].name if self.lines else "")
+
+    @property
+    def rows(self):
+        return [*self.lines, *([self.step] if self.step else [])]
+
+    @property
+    def all_rows(self):
+        return [r for c in self.children for r in c.all_rows] + self.rows
+
+    @property
+    def failed(self):
+        return (self.step.failed if self.step else False) or any(c.failed for c in self.children)
+
+    @property
+    def failed_lines(self):
+        return sum(r.failed for r in self.all_rows if r is not self.step)
+
+    @property
+    def start(self):
+        rows = self.all_rows
+        return rows[0].time if rows else None
+
+    @property
+    def end(self):
+        rows = self.all_rows
+        return rows[-1].time if rows else None
+
+    @property
+    def picture(self):
+        """The screen after the step, else its last screenshot."""
+        shots = [r for r in self.all_rows if r.thumb]
+        return shots[-1] if shots else None
+
+    @property
+    def pictures(self):
+        return sum(1 for r in self.all_rows if r.thumb)
+
+    @property
+    def note(self):
+        """One line under the title: why it failed, or what it found."""
+        row = next((r for r in self.all_rows if r.failed and r.comment), None) or self.step
+        return row.summary if row else ""
+
+
+@dataclass
+class Phase:
+    name: str  # Setup, Test, Cleanup, Outcome
+    blocks: list
+
+    @property
+    def failed(self):
+        if self.name == "Outcome":
+            return any(r.failed for b in self.blocks for r in b.all_rows)
+        return any(b.failed for b in self.blocks)
+
+    @property
+    def start(self):
+        return next((b.start for b in self.blocks if b.start), None)
+
+    @property
+    def end(self):
+        return next((b.end for b in reversed(self.blocks) if b.end), None)
+
+    @property
+    def seconds(self):
+        return (self.end - self.start).total_seconds() if self.start and self.end else None
+
+    @property
+    def steps(self):
+        return sum(1 for b in self.blocks if b.step)
+
+    @property
+    def open(self):
+        """Folded when it went well and is not the test itself."""
+        return self.failed or self.name in ("Test", "Outcome")
+
+
+#: the framework's own setup and cleanup steps (Framework/*/base_test.py)
+SETUP_STEPS = {"SetupMobileDevice", "SetupSTBForTest", "Wakeup"}
+CLEANUP_STEPS = {"DefaultCleanup", "GoHome"}
+#: written by BaseTest.__aexit__ after cleanup
+OUTCOME = {"Result", "Exception", "Failure screenshot"}
+
+
+def _variant(comment):
+    try:
+        body = json.loads(comment or "")
+    except ValueError:
+        return "", (), {}
+    if not isinstance(body, dict):
+        return "", (), {}
+    inner = body.get("steps")
+    return str(body.get("platform_variant") or ""), tuple(inner) if isinstance(inner, dict) else (), body
+
+
+def _ran(parent: Step, child: Step) -> bool:
+    """Whether parent ran child: it names it, or its result carries child's result."""
+    if child.variant in parent.inner:
+        return True
+    result = {k: v for k, v in child.data.items() if k != "platform_variant"}
+    if len([k for k in result if k != "success"]) < 2:  # too little to tell
+        return False
+
+    def nested(value):
+        if isinstance(value, dict):
+            return value == result or any(nested(v) for v in value.values())
+        if isinstance(value, list):
+            return any(nested(v) for v in value)
+        return False
+
+    top = {k: v for k, v in parent.data.items() if k != "platform_variant"}
+    return any(nested(v) for v in top.values()) or all(top.get(k) == v for k, v in result.items())
+
+
+def _rows(row: Row) -> list[Step]:
     finished = row.ended is not None
     key = f"steps:{row.id}:{finished}"
     found = cache.get(key)
@@ -216,23 +375,91 @@ def steps(row: Row) -> list[Step]:
             "image_path", "thumb_path"))
         cache.set(key, found, STEPS_SECONDS[finished])
     start = row.video_start
-    out, waiting = [], []
+    out = []
     for s in found:
+        variant, inner, data = _variant(s["step_comment"])
         step = Step(
             idx=s["step_idx"], time=s["step_time"], level=s["step_level"] or "", type=s["step_type"] or "",
             name=s["step_name"] or "", status=s["step_status"] or "", comment=s["step_comment"] or "",
             image=files_url(s["image_path"] or ""), thumb=files_url(s["thumb_path"] or ""),
-            detail=(s["step_level"] in DETAIL_LEVELS or (s["step_type"] in DETAIL_TYPES and s["step_level"] == "INFO")),
+            variant=variant if s["step_type"] == "step" else "", inner=inner, data=data,
         )
         if start and row.video and step.time:
-            step.offset = max(0, int((timezone.make_naive(step.time) if timezone.is_aware(step.time) else step.time)
-                                     .timestamp() - start.timestamp()) - LEAD)
-        if step.detail:
-            waiting.append(step)
-        else:
-            step.details, waiting = waiting, []
-            out.append(step)
-    if waiting:  # lines after the last main step
-        out.append(Step(idx=waiting[-1].idx, time=waiting[-1].time, level="", type="", name="After the last step",
-                        status="", comment="", image="", thumb="", detail=False, details=waiting))
+            when = timezone.make_naive(step.time) if timezone.is_aware(step.time) else step.time
+            step.offset = max(0, int(when.timestamp() - start.timestamp()) - LEAD)
+        out.append(step)
     return out
+
+
+def phases(row: Row) -> list[Phase]:
+    """Setup, Test, Cleanup and Outcome, each a list of steps with their lines."""
+    rows = _rows(row)
+    outcome = []
+    while rows and rows[-1].name in OUTCOME:
+        outcome.insert(0, rows.pop())
+    ready = []
+    while rows and rows[0].type == "init":
+        ready.append(rows.pop(0))
+
+    blocks, lines = [], []
+    for r in rows:
+        if not r.variant:
+            lines.append(r)
+            continue
+        block = Block(step=r, lines=lines)
+        lines = []
+        # a step that ran other steps (cleanup, search with its A/V check) takes their blocks inside
+        while blocks and blocks[-1].step and _ran(r, blocks[-1].step):
+            block.children.insert(0, blocks.pop())
+        blocks.append(block)
+    if lines:
+        blocks.append(Block(step=None, lines=lines))
+
+    setup_end = next((i for i, b in enumerate(blocks) if b.step and b.step.variant in SETUP_STEPS), -1)
+    cleanup_at = next((i for i in range(len(blocks) - 1, setup_end, -1)
+                       if blocks[i].step and blocks[i].step.variant in CLEANUP_STEPS), len(blocks))
+    setup = ([Block(step=None, lines=ready)] if ready else []) + blocks[:setup_end + 1]
+    test = blocks[setup_end + 1:cleanup_at]
+    if cleanup_at < len(blocks) and test:
+        # the test's own checks, written right after its last step, are not cleanup
+        first = blocks[cleanup_at]
+        while first.children:
+            first = first.children[0]
+        last = test[-1].end
+        moved = []
+        while first.lines and last and first.lines[0].time == last and not first.lines[0].variant:
+            moved.append(first.lines.pop(0))
+        if moved:
+            test = [*test, Block(step=None, lines=moved)]
+    _time(setup + test + blocks[cleanup_at:])
+    end = [Block(step=None, lines=outcome)] if outcome else []
+    out = [Phase("Setup", setup), Phase("Test", test),
+           Phase("Cleanup", blocks[cleanup_at:]), Phase("Outcome", end)]
+    return [p for p in out if p.blocks]
+
+
+def _time(blocks, previous=None):
+    """Each step's time: from the end of the one before it, inner steps included."""
+    for b in blocks:
+        before = previous
+        previous = _time(b.children, previous)
+        if b.end:
+            b.seconds = (b.end - (before or b.start)).total_seconds()
+            previous = b.end
+    return previous
+
+
+def failure(found: list[Phase]) -> dict | None:
+    """The first thing that went wrong in the test, and the exception if the run crashed."""
+    first = None
+    for phase in found:
+        if phase.name == "Outcome":
+            continue
+        first = next((r for b in phase.blocks for r in b.all_rows if r.failed), None)
+        if first:
+            break
+    outcome = [r for p in found if p.name == "Outcome" for r in p.blocks[0].lines]
+    crash = next((r for r in outcome if r.name == "Exception"), None)
+    if not first and not crash:
+        return None
+    return {"step": first, "exception": crash.comment.strip().splitlines()[0][:300] if crash and crash.comment else ""}

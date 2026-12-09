@@ -1,0 +1,12 @@
+{% load reports_extras %}<details class="blk{% if b.failed %} bad{% elif b.failed_lines %} warn{% endif %}{% if not b.step %} loose{% endif %}" {% if b.failed or open and b.step is None %}open{% endif %}>
+<summary>
+  {% if b.step %}<i class="mk {% if b.failed %}F{% else %}P{% endif %}">{% if b.failed %}✕{% else %}✓{% endif %}</i>{% else %}<i class="mk W">·</i>{% endif %}
+  <span class="blk-t"><b>{{ b.title }}</b>{% if b.failed_lines %} <span class="tag warn">{{ b.failed_lines }} failed line{{ b.failed_lines|pluralize }}</span>{% endif %}{% if b.note %}<span class="blk-n">{{ b.note }}</span>{% endif %}</span>
+  {% if b.picture %}<img class="blk-img" src="{{ b.picture.thumb }}" alt="" loading="lazy" onerror="this.hidden=true">{% endif %}
+  <span class="blk-s m">{{ b.end|date:"H:i:s" }}<br>{{ b.seconds|duration }}{% if b.pictures > 1 %} · {{ b.pictures }} shots{% endif %}</span>
+</summary>
+<div class="blk-b">
+{% for c in b.children %}{% include "reports/_block.html" with b=c open=False %}{% endfor %}
+{% for s in b.rows %}{% include "reports/_step.html" %}{% endfor %}
+</div>
+</details>

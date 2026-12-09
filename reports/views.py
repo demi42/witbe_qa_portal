@@ -435,8 +435,9 @@ def result_logs(request, result_id):
     row = results.one(result_id)
     if row is None:
         raise Http404("Unknown result")
+    phases = results.phases(row)
     return render(request, "reports/logs.html", {
-        "row": row, "steps": results.steps(row),
+        "row": row, "phases": phases, "failure": results.failure(phases) if row.mark != "P" else None,
         # the report's page for it (history, attempts), when the report has it
         "in_report": any(r.result_id == result_id for r in source.load().runs),
     })

@@ -23,7 +23,7 @@ from django.utils import timezone
 
 from portal import exports
 from portal.models import ReportSubscription
-from reports import source
+from reports import results, source
 from reports.models import Group, ScheduleLabel, ScriptLabel, ScriptMove
 from reports.report import DAY_STARTS, Report, Tally, tone, version_key
 from witbesource import models as src
@@ -404,13 +404,27 @@ class Pages(Base):
         folder = "/mnt/mycloud/root/witbe_automation/20261204/vod_1"
         env = {"WITBE_LOG_DIR": folder, "video_starttime": f"{timezone.localtime(self.now):%Y-%m-%d %H:%M:%S}"}
         r = self.result(VOD, "Failed", log_path=f"{folder}/vod.log", run_uuid="u-1", environment=json.dumps(env))
-        for idx, level, type_, name, status in ((1, "INFO", "step", "Open app", "Passed"),
-                                                (2, "INFO", "screenshot", "Opened menu", "Passed"),
-                                                (3, "DEBUG", "keypress", "OK", "Passed"),
-                                                (4, "INFO", "step", "Play", "Failed")):
+        # the order the framework writes them: a step's row comes when it ends, after its own lines
+        def done(variant, **more):
+            return json.dumps({"platform_variant": variant, "success": True, **more})
+
+        rows = (
+            ("INFO", "init", "BaseTest ready", "Passed", "{}"),
+            ("INFO", "step", "Setup mobile device", "Passed", done("SetupMobileDevice")),
+            ("INFO", "step", "Tapped 'anpassen'", "Passed", ""),
+            ("DEBUG", "keypress", "OK", "Passed", ""),
+            ("INFO", "screenshot", "Opened Jugendschutz", "Passed", ""),
+            ("INFO", "step", "Set youth protection", "Passed", done("MobileSetYouthProtection")),
+            ("INFO", "step", "Search content", "Failed", json.dumps({"platform_variant": "MobileSearchContent",
+                                                                    "success": False, "reason": "no asset"})),
+            ("INFO", "step", "Close app", "Passed", done("CloseApp")),
+            ("INFO", "step", "Default cleanup", "Passed", done("DefaultCleanup", steps={"CloseApp": {}})),
+            ("INFO", "step", "Result", "Failed", ""),
+        )
+        for idx, (level, type_, name, status, comment) in enumerate(rows, start=1):
             self.add(src.Step, result_id=r.id, step_idx=idx, step_level=level, step_type=type_, step_name=name,
                      step_status=status, step_time=self.now + timedelta(seconds=30 * idx),
-                     thumb_path=f"{folder}/thumbs/{idx}.png", step_comment='{"success": false}' * 10)
+                     thumb_path=f"{folder}/thumbs/{idx}.png", step_comment=comment)
         page = self.client.get("/results/?days=1")
         self.assertEqual(page.status_code, 200)
         self.assertIn(r.id, [x.id for x in page.context["rows"]])
@@ -426,13 +440,23 @@ class Pages(Base):
 
         logs = self.client.get(f"/results/{r.id}/")
         self.assertEqual(logs.status_code, 200)
-        steps = logs.context["steps"]
-        # the screenshot and the debug line sit behind the step they lead to
-        self.assertEqual([(s.name, [d.name for d in s.details]) for s in steps],
-                         [("Open app", []), ("Play", ["Opened menu", "OK"])])
-        self.assertEqual(steps[1].offset, 120 - 20)
-        self.assertContains(logs, "http://172.20.117.10:9000/mycloud/root/witbe_automation/20261204/vod_1/thumbs/4.png")
-        self.assertContains(logs, "/mycloud/root/witbe_automation/20261204/vod_1/u-1.mp4#t=100")
+        phases = logs.context["phases"]
+        self.assertEqual([(p.name, [b.title for b in p.blocks]) for p in phases], [
+            ("Setup", ["BaseTest ready", "Setup mobile device"]),
+            ("Test", ["Set youth protection", "Search content"]),
+            ("Cleanup", ["Default cleanup"]),
+            ("Outcome", ["Result"]),
+        ])
+        test = phases[1].blocks
+        self.assertEqual([x.name for x in test[0].rows], ["Tapped 'anpassen'", "OK", "Opened Jugendschutz",
+                                                         "Set youth protection"])
+        self.assertEqual((test[1].failed, test[1].note, phases[1].failed, phases[0].failed),
+                         (True, "no asset", True, False))
+        self.assertEqual([c.title for c in phases[2].blocks[0].children], ["Close app"])  # cleanup ran it
+        self.assertEqual(logs.context["failure"]["step"].name, "Search content")
+        self.assertEqual(test[0].step.offset, 30 * 6 - 20)
+        self.assertContains(logs, "http://172.20.117.10:9000/mycloud/root/witbe_automation/20261204/vod_1/thumbs/6.png")
+        self.assertContains(logs, "/mycloud/root/witbe_automation/20261204/vod_1/u-1.mp4#t=160")
         self.assertContains(logs, "History in the report")
         self.assertEqual(self.client.get("/results/999999/").status_code, 404)
 
@@ -663,3 +687,29 @@ class Small(SimpleTestCase):
     def test_aware_times(self):
         run = source.Run(LOGIN, "", "P", started=datetime(2026, 1, 1, tzinfo=timezone.get_current_timezone()))
         self.assertIsNone(run.seconds)
+
+    def test_steps_run_by_a_step_sit_inside_it(self):
+        t0 = datetime(2026, 12, 4, 2, 30, tzinfo=timezone.get_current_timezone())
+
+        def row(idx, name, data=None, second=None):
+            data = {"platform_variant": data[0], "success": True, **data[1]} if data else {}
+            return results.Step(idx=idx, time=t0 + timedelta(seconds=second if second is not None else idx * 10),
+                                level="INFO", type="step", name=name, status="Passed", comment="", image="",
+                                thumb="", variant=data.get("platform_variant", ""),
+                                inner=tuple(data.get("steps", {})), data=data)
+
+        av = {"source": "usb", "audio_available": True, "video_available": True}
+        rows = [row(1, "Play"), row(2, "Check A/V", ("MobileCheckAV", av)),
+                row(3, "Search content", ("MobileSearchContent", {"asset": "X", "av": {"success": True, **av}}),
+                    second=40),
+                row(4, "PIN and A/V check", second=40),  # the test's own check, right after
+                row(5, "Recover 1/8"), row(6, "Close app", ("CloseApp", {})),
+                row(7, "Default cleanup", ("DefaultCleanup", {"steps": {"CloseApp": {}}}))]
+        with mock.patch.object(results, "_rows", return_value=rows):
+            found = results.phases(results.Row(1, "", "", "", "Passed", t0, t0))
+        self.assertEqual([(p.name, [b.title for b in p.blocks]) for p in found],
+                         [("Test", ["Search content", "PIN and A/V check"]), ("Cleanup", ["Default cleanup"])])
+        search = found[0].blocks[0]
+        self.assertEqual(([c.title for c in search.children], [r.name for r in search.children[0].rows]),
+                         (["Check A/V"], ["Play", "Check A/V"]))
+        self.assertEqual([r.name for r in found[1].blocks[0].children[0].rows], ["Recover 1/8", "Close app"])

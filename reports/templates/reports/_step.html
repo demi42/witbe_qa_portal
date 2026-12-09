@@ -1,7 +1,8 @@
-{% load reports_extras %}{% if s.detail %}<td></td>{% endif %}<td class="nw m">{{ s.time|date:"H:i:s" }}</td>
-<td>{{ s.name }}{% if s.type and s.type != 'step' %} <span class="tag">{{ s.type }}</span>{% endif %}{% if s.level and s.level != 'INFO' %} <span class="tag">{{ s.level }}</span>{% endif %}</td>
-<td class="nw">{% if s.status == 'Passed' %}<i class="mk P">✓</i>{% elif s.status == 'Failed' %}<i class="mk F">✕</i> Failed{% else %}<span class="m">{{ s.status }}</span>{% endif %}</td>
-<td>{% if s.thumb %}<a href="{{ s.image|default:s.thumb }}" target="_blank" rel="noopener noreferrer"><img class="lg-img" src="{{ s.thumb }}" alt="Screen at {{ s.time|date:'H:i:s' }}" loading="lazy"></a>{% endif %}</td>
-<td class="wrap">{% if s.long %}<details><summary>{{ s.comment|truncatechars:120 }}</summary><pre>{{ s.pretty }}</pre></details>{% elif s.comment %}<span class="lg-c">{{ s.comment }}</span>{% endif %}</td>
-{% if row.video %}<td>{% if s.offset is not None %}<a href="{{ row.video }}#t={{ s.offset }}" target="_blank" rel="noopener noreferrer" title="Video from {{ s.offset|duration }}">▶</a>{% endif %}</td>{% endif %}
-<td class="m">{{ s.idx }}</td>
+{% load reports_extras %}<div class="ln{% if s.failed %} bad{% endif %}{% if s.debug %} dbg{% endif %}{% if s.shot %} shot{% endif %}{% if s is b.step %} end{% endif %}" id="line-{{ s.idx }}">
+  <span class="ln-t m">{{ s.time|date:"H:i:s" }}</span>
+  <span class="ln-s">{% if s.status == 'Passed' %}<i class="mk P">✓</i>{% elif s.failed %}<i class="mk F">✕</i>{% else %}<span class="m">{{ s.status }}</span>{% endif %}</span>
+  <div class="ln-x"><span class="ln-name">{{ s.name }}</span>{% if s.type and s.type != 'step' %} <span class="tag">{{ s.type }}</span>{% endif %}{% if s.debug %} <span class="tag">debug</span>{% endif %}
+    {% if s.long %}<details class="ln-c"><summary>{{ s.comment|truncatechars:110 }}</summary><pre>{{ s.pretty }}</pre></details>{% elif s.comment %}<div class="ln-c">{{ s.comment }}</div>{% endif %}</div>
+  <span class="ln-i">{% if s.thumb %}<a class="shot-a" href="{{ s.image|default:s.thumb }}" data-cap="{{ s.name }} · {{ s.time|date:'H:i:s' }}" target="_blank" rel="noopener noreferrer"><img src="{{ s.thumb }}" alt="Screen at {{ s.time|date:'H:i:s' }}" loading="lazy" onerror="this.hidden=true"></a>{% endif %}</span>
+  <span class="ln-a">{% if row.video and s.offset is not None %}<a href="{{ row.video }}#t={{ s.offset }}" target="_blank" rel="noopener noreferrer" title="Video from {{ s.offset|duration }}">▶</a>{% endif %}<span class="m">#{{ s.idx }}</span></span>
+</div>

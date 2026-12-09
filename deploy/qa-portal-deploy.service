@@ -1,0 +1,15 @@
+# Runs deploy.sh once: deploys main if it changed, otherwise only fetches.
+# Install: sudo cp deploy/qa-portal-deploy.* /etc/systemd/system/ && sudo systemctl daemon-reload
+#          sudo systemctl enable --now qa-portal-deploy.timer
+# Log:     journalctl -u qa-portal-deploy
+[Unit]
+Description=Deploy the QA portal from GitHub main
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=tamuc
+WorkingDirectory=/opt/qa-portal
+ExecStart=/usr/bin/bash deploy/deploy.sh
+TimeoutStartSec=20min
