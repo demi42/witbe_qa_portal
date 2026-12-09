@@ -3,7 +3,7 @@
 {% block title %}Planner — QA Portal{% endblock %}
 {% block content %}
 <div class="pl-tabs" role="navigation" aria-label="Planner">
-<a href="{% url 'planner:suites' %}" {% if tab == 'suites' %}aria-current="page"{% endif %}>Suites</a><a href="{% url 'planner:cycles' %}" {% if tab == 'cycles' %}aria-current="page"{% endif %}>Cycles</a><a href="{% url 'planner:plans' %}" {% if tab == 'plans' %}aria-current="page"{% endif %}>Daily / weekly plans</a><a href="{% url 'planner:datasets' %}" {% if tab == 'datasets' %}aria-current="page"{% endif %}>Datasets</a>{% if perms.reports.edit_labels %}<a href="{% url 'reports:labels' %}" {% if tab == 'labels' %}aria-current="page"{% endif %}>Labels</a>{% endif %}
+<a href="{% url 'planner:suites' %}" {% if tab == 'suites' %}aria-current="page"{% endif %}>Suites</a><a href="{% url 'planner:cycles' %}" {% if tab == 'cycles' %}aria-current="page"{% endif %}>Cycles</a><a href="{% url 'planner:plans' %}" {% if tab == 'plans' %}aria-current="page"{% endif %}>Daily / weekly plans</a><a href="{% url 'planner:datasets' %}" {% if tab == 'datasets' %}aria-current="page"{% endif %}>Datasets</a>{% if user.is_superuser %}<a href="{% url 'reports:labels' %}" {% if tab == 'labels' %}aria-current="page"{% endif %}>Labels</a>{% endif %}
 <a class="log" href="{% url 'planner:log' %}" {% if tab == 'log' %}aria-current="page"{% endif %} title="Changes here go straight to the Witbe database; the queue picks them up within 5 minutes">Changes log</a></div>
 {% block planner %}{% endblock %}
 <script src="{% static 'planner/planner.js' %}"></script>

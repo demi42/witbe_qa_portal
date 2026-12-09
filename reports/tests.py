@@ -373,11 +373,12 @@ class Pages(Base):
             self.cycle(pk, build)
             self.shed(pk, "Passed")
             self.shed(pk, age=18)
-        self.sign_in("qa")
+        self.sign_in("admin")
         source.forget()
 
     def sign_in(self, role, client=None):
-        user = User.objects.create_user(f"{role}@example.com", email=f"{role}@example.com", password="portal-test-pass")
+        user = User.objects.create_user(f"{role}@example.com", email=f"{role}@example.com", password="portal-test-pass",
+                                        is_superuser=role == "admin")
         user.groups.add(AuthGroup.objects.get(name=role))
         (client or self.client).force_login(user)
         return user
@@ -532,9 +533,16 @@ class Pages(Base):
             with mock.patch("reports.views.DatabaseError", connections["witbe"].Database.OperationalError):
                 self.assertEqual(self.client.get("/").status_code, 503)
 
-    def test_login_is_required(self):
+    def test_reading_and_downloading_need_no_login(self):
         self.client.logout()
-        self.assertEqual(self.client.get("/").status_code, 302)
+        for url in ("/", "/g/daily/", "/results/", f"/results/{src.Result.objects.first().id}/",
+                    "/g/daily/export/csv/", "/g/daily/export/pdf/"):
+            with self.subTest(url=url):
+                self.assertEqual(self.client.get(url).status_code, 200)
+        self.assertNotContains(self.client.get("/g/daily/"), "Email to me")
+        self.assertRedirects(self.client.get("/labels/"), "/login/?next=/labels/")
+        self.assertRedirects(self.client.post("/g/daily/email/"), "/login/?next=/g/daily/email/",
+                             fetch_redirect_response=False)
 
     def test_labels_are_saved_and_applied(self):
         self.client.post("/labels/", {"schedule_id:1": "weekly", f"feature:{LOGIN}": "Login",
@@ -547,15 +555,17 @@ class Pages(Base):
         self.client.post("/labels/", {"schedule_id:1": "nonsense"})
         self.assertEqual(ScheduleLabel.objects.get(schedule_id=1).group, "daily")
 
-    def test_viewer_rights(self):
-        self.sign_in("viewer")
-        self.assertEqual(self.client.get("/labels/").status_code, 403)
-        self.assertEqual(self.client.post("/g/daily/email/").status_code, 403)
-        self.assertEqual(self.client.get("/g/daily/export/csv/").status_code, 200)
+    def test_only_admins_change_things(self):
+        for role in ("viewer", "qa"):
+            with self.subTest(role=role):
+                self.sign_in(role)
+                self.assertEqual(self.client.get("/labels/").status_code, 403)
+                self.assertEqual(self.client.post("/g/daily/email/").status_code, 403)
+                self.assertEqual(self.client.get("/g/daily/export/csv/").status_code, 200)
 
     def test_post_needs_a_csrf_token(self):
         strict = Client(enforce_csrf_checks=True)
-        strict.force_login(User.objects.get(username="qa@example.com"))
+        strict.force_login(User.objects.get(username="admin@example.com"))
         self.assertEqual(strict.post("/g/daily/email/").status_code, 403)
         self.assertEqual(strict.post("/labels/").status_code, 403)
 
@@ -579,7 +589,7 @@ class Pages(Base):
     def test_email_goes_only_to_the_signed_in_person(self):
         response = self.client.post("/g/daily/email/", {"to": "other@example.com"})
         self.assertEqual(response.status_code, 302)
-        self.assertEqual([m.to for m in outbox.outbox], [["qa@example.com"]])
+        self.assertEqual([m.to for m in outbox.outbox], [["admin@example.com"]])
         self.assertEqual(len(outbox.outbox[0].attachments), 1)
         self.assertIn("playback_vod_asset", outbox.outbox[0].body)
 

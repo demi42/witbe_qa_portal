@@ -1,8 +1,10 @@
 """The three roles, defined in one place.
 
-Deliberately coarse. The requirement is "different people get different
-rights", so there are three roles and not a permission matrix nobody will
-maintain:
+Reading and downloading need no account (user, 2026-12-09): every change in
+the portal (planner, labels, emailing a report) needs a signed-in admin, see
+admin_required. The viewer and qa roles below still exist, but in the portal
+they give nothing more than being signed out; qa keeps the Django admin for
+email subscriptions.
 
     viewer   browse and download. Management.
     qa       the above, plus editing the labels (run groups and features) and
@@ -12,6 +14,11 @@ maintain:
 Rights are real Django permissions, so templates can ask `perms.portal.…` and
 a view can require one. `manage.py portal_roles` creates the groups.
 """
+
+from functools import wraps
+
+from django.contrib.auth.views import redirect_to_login
+from django.core.exceptions import PermissionDenied
 
 VIEWER = "viewer"
 QA = "qa"
@@ -49,3 +56,19 @@ ROLES = {
         "description": "Everything, including accounts.",
     },
 }
+
+
+def admin_required(view):
+    """Reading and downloading are open to everyone; changing anything is for admins.
+
+    Signed out: to the login page. Signed in without admin: 403 (a redirect to
+    the login page would loop, since it sends signed-in people on).
+    """
+    @wraps(view)
+    def inner(request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            return redirect_to_login(request.get_full_path())
+        if not request.user.is_superuser:
+            raise PermissionDenied
+        return view(request, *args, **kwargs)
+    return inner

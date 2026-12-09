@@ -11,7 +11,7 @@
   <nav>
     <a href="{% go 'home' %}" {% if request.resolver_match.app_name == 'reports' and request.resolver_match.url_name not in 'labels results logs' %}aria-current="page"{% endif %}>Report</a>
     <a href="{% url 'reports:results' %}" {% if request.resolver_match.url_name in 'results logs' %}aria-current="page"{% endif %}>Results</a>
-    {% if perms.planner.edit_plans %}<a href="{% url 'planner:suites' %}" {% if request.resolver_match.app_name == 'planner' or request.resolver_match.url_name == 'labels' %}aria-current="page"{% endif %}>Planner</a>{% endif %}
+    {% if user.is_superuser %}<a href="{% url 'planner:suites' %}" {% if request.resolver_match.app_name == 'planner' or request.resolver_match.url_name == 'labels' %}aria-current="page"{% endif %}>Planner</a>{% endif %}
     {% if user.is_staff %}<a href="{% url 'admin:index' %}">Admin</a>{% endif %}
   </nav>
   <span class="right">
@@ -23,7 +23,7 @@
     {% if report.models %}<select name="model" aria-label="Model" onchange="this.form.submit()"><option value="">All models</option>{% for m in report.models %}<option {% if m == filters.model %}selected{% endif %}>{{ m }}</option>{% endfor %}</select>{% endif %}
     <noscript><button class="btn">Apply</button></noscript>
   </form>{% endif %}
-  {% if user.is_authenticated %}<form method="post" action="{% url 'portal:logout' %}">{% csrf_token %}<span class="m">{{ user.first_name|default:user.get_username }}</span> <button class="lk">Sign out</button></form>{% endif %}
+  {% if user.is_authenticated %}<form method="post" action="{% url 'portal:logout' %}">{% csrf_token %}<span class="m">{{ user.first_name|default:user.get_username }}</span> <button class="lk">Sign out</button></form>{% else %}<a class="lk" href="{% url 'portal:login' %}?next={{ request.get_full_path|urlencode }}">Admin sign in</a>{% endif %}
   </span>
 </div></header>
 <main>

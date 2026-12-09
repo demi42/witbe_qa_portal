@@ -10,7 +10,6 @@ from pathlib import Path
 
 from django.conf import settings
 from django.contrib import messages
-from django.contrib.auth.decorators import permission_required
 from django.db import DatabaseError
 from django.http import Http404
 from django.shortcuts import redirect, render
@@ -18,6 +17,7 @@ from django.urls import reverse
 
 from planner import store
 from planner.models import Change
+from portal.roles import admin_required
 from reports import source
 from reports.report import Report
 from witbesource import models as src
@@ -28,7 +28,7 @@ PIN_SETTINGS = ["Never", "Standard", "Individual"]
 
 def planner_page(view):
     @wraps(view)
-    @permission_required("planner.edit_plans", raise_exception=True)
+    @admin_required
     def inner(request, *args, **kwargs):
         ok, error = source.available()
         if not ok:

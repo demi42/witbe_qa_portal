@@ -23,7 +23,7 @@
 <div class="g g3">{% for t in tiles %}{% include "reports/_tile.html" %}{% endfor %}</div>
 {% for t in tiles %}{% if t.open %}<h3 class="sec">{{ t.type }}</h3><div class="g g4">{% for f in t.features %}{% with t=f %}{% include "reports/_tile.html" %}{% endwith %}{% endfor %}</div>{% endif %}{% endfor %}
 {% endif %}
-{% if perms.portal.export_report or perms.portal.send_report %}<div class="bar2">{% if perms.portal.export_report %}<span class="m">Download</span>{% for fmt, label in formats %}<a class="btn" href="{% go 'export' group.value fmt b=batch.key o=other.key %}">{{ label }}</a>{% endfor %}{% endif %}
-{% if perms.portal.send_report %}<form method="post" action="{% url 'reports:email' group.value %}">{% csrf_token %}<input type="hidden" name="b" value="{{ batch.key }}">{% if other %}<input type="hidden" name="o" value="{{ other.key }}">{% endif %}{% for k, v in filters.items %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}<button class="btn" title="With the PDF, to {{ user.email|default:'your account address' }}">Email to me</button></form>{% endif %}</div>{% endif %}
+<div class="bar2"><span class="m">Download</span>{% for fmt, label in formats %}<a class="btn" href="{% go 'export' group.value fmt b=batch.key o=other.key %}">{{ label }}</a>{% endfor %}
+{% if user.is_superuser %}<form method="post" action="{% url 'reports:email' group.value %}">{% csrf_token %}<input type="hidden" name="b" value="{{ batch.key }}">{% if other %}<input type="hidden" name="o" value="{{ other.key }}">{% endif %}{% for k, v in filters.items %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}<button class="btn" title="With the PDF, to {{ user.email|default:'your account address' }}">Email to me</button></form>{% endif %}</div>
 {% endif %}
 {% endblock %}

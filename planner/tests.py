@@ -153,12 +153,13 @@ class Pages(Base):
         self.plan = store.save_plan("setup", None, "Daily", self.suite, "06:00-10:00", date.today())
 
     def sign_in(self, role):
-        user = User.objects.create_user(f"{role}@example.com", password="portal-test-pass")
+        user = User.objects.create_user(f"{role}@example.com", password="portal-test-pass",
+                                        is_superuser=role == "admin")
         user.groups.add(AuthGroup.objects.get(name=role))
         self.client.force_login(user)
 
-    def test_pages_render_for_qa(self):
-        self.sign_in("qa")
+    def test_pages_render_for_admins(self):
+        self.sign_in("admin")
         for url in ["/planner/suites/", f"/planner/suites/?id={self.suite}", "/planner/cycles/",
                     f"/planner/cycles/?id={self.cycle}", f"/planner/cycles/?suite={self.suite}", "/planner/plans/",
                     f"/planner/plans/?id={self.plan}", "/planner/plans/?new=1", "/planner/datasets/",
@@ -169,14 +170,17 @@ class Pages(Base):
             with self.subTest(url=url):
                 self.assertEqual(self.client.get(url).status_code, 200)
 
-    def test_viewers_cannot_open_it(self):
-        self.sign_in("viewer")
-        self.assertEqual(self.client.get("/planner/suites/").status_code, 403)
-        self.assertEqual(self.client.post("/planner/suites/", {"do": "create", "name": "x", "model": "y"}).status_code,
-                         403)
+    def test_only_admins_can_open_it(self):
+        self.assertRedirects(self.client.get("/planner/suites/"), "/login/?next=/planner/suites/")
+        for role in ("viewer", "qa"):
+            with self.subTest(role=role):
+                self.sign_in(role)
+                self.assertEqual(self.client.get("/planner/suites/").status_code, 403)
+                self.assertEqual(self.client.post("/planner/suites/", {"do": "create", "name": "x", "model": "y"})
+                                 .status_code, 403)
 
     def test_form_creates_and_refusals_are_shown(self):
-        self.sign_in("qa")
+        self.sign_in("admin")
         response = self.client.post("/planner/suites/", {"do": "create", "name": "Stress", "model": "pixel",
                                                          "group": "stress"}, follow=True)
         self.assertContains(response, "Suite created")
@@ -186,10 +190,10 @@ class Pages(Base):
         response = self.client.post("/planner/cycles/", {"do": "create", "suite": self.suite, "name": "x",
                                                          "version": "1", "priority": "abc"}, follow=True)
         self.assertContains(response, "not valid")
-        self.assertEqual(Change.objects.filter(user="qa@example.com").count(), 1)
+        self.assertEqual(Change.objects.filter(user="admin@example.com").count(), 1)
 
     def test_start_shows_search_not_a_list(self):
-        self.sign_in("qa")
+        self.sign_in("admin")
         response = self.client.get("/planner/suites/")
         self.assertContains(response, 'id="pl-q"')
         self.assertNotContains(response, 'name="name"')  # no form until New or Edit
@@ -199,12 +203,12 @@ class Pages(Base):
         self.assertContains(self.client.get("/planner/suites/?new=1"), 'name="name"')
 
     def test_cycle_status_chips_count(self):
-        self.sign_in("qa")
+        self.sign_in("admin")
         chips = {c["label"]: c["count"] for c in self.client.get("/planner/cycles/").context["find"]["filters"]}
         self.assertEqual(chips, {"Running": 0, "Waiting": 1, "Done": 0})
 
     def test_start_now_ignores_a_typed_time(self):
-        self.sign_in("qa")
+        self.sign_in("admin")
         self.client.post("/planner/cycles/", {"do": "create", "suite": self.suite, "name": "Now", "version": "1",
                                               "when": "now", "start": "2099-01-01T10:00"})
         status = Store.rows(self, "witbe_cycles_info", "cycle_name = 'Now'")[0]["cycle_status"]

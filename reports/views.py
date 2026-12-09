@@ -7,7 +7,6 @@ from datetime import date
 from functools import wraps
 
 from django.contrib import messages
-from django.contrib.auth.decorators import permission_required
 from django.db import DatabaseError, transaction
 from django.http import Http404, HttpResponse
 from django.shortcuts import redirect, render
@@ -16,6 +15,7 @@ from django.utils.http import urlencode
 from django.views.decorators.http import require_POST
 
 from portal import exports, mail
+from portal.roles import admin_required
 from reports import charts, results, source
 from reports import home as home_tabs
 from reports.models import Group, ScheduleLabel, ScriptLabel
@@ -307,7 +307,7 @@ def _all_scripts(report):
     return sorted(s for s in known if source.script_info(s))
 
 
-@permission_required("reports.edit_labels", raise_exception=True)
+@admin_required
 @page
 def labels(request):
     # Not end_time: it can be 0000-00-00, which cannot be read as a date.
@@ -355,7 +355,6 @@ def _export_data(request, name):
     return exports.build(request.report, group, batch, other)
 
 
-@permission_required("portal.export_report", raise_exception=True)
 @page
 def export(request, name, fmt):
     if fmt not in exports.FORMATS:
@@ -368,7 +367,7 @@ def export(request, name, fmt):
 
 
 @require_POST
-@permission_required("portal.send_report", raise_exception=True)
+@admin_required
 @page
 def email(request, name):
     """Only to the signed-in person. Other recipients are subscriptions."""
