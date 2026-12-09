@@ -23,9 +23,9 @@ from django.utils import timezone
 
 from portal import exports
 from portal.models import ReportSubscription
-from reports import results, source
+from reports import compare, results, source
 from reports.models import Group, ScheduleLabel, ScriptLabel, ScriptMove
-from reports.report import DAY_STARTS, Report, Tally, tone, version_key
+from reports.report import DAY_STARTS, Outcome, Report, Tally, tone, version_key
 from witbesource import models as src
 from witbesource.router import WitbeRouter
 
@@ -508,6 +508,22 @@ class Pages(Base):
         for url in links:
             self.assertEqual(self.client.get(url).status_code, 200)
         self.assertEqual([t["id"] for row in rows for t in row if t["matrix"]], ["watershed"])
+
+    def test_compare_shows_both_builds_their_history_and_every_test(self):
+        response = self.client.get("/builds/?v=26.3.1&w=26.3.0")
+        c = response.context
+        self.assertEqual([s["build"] for s in c["sides"]], ["26.3.1", "26.3.0"])
+        self.assertTrue(any(p["a"] is not None for p in c["history"]))
+        changes = {(t["case"].name, t["change"]) for f in c["features"] for t in f["tests"]}
+        self.assertEqual(changes, {
+            ("watershed_live: Standard, content 16+, 06-20", "passing"),
+            ("watershed_live: Standard, content 18+, 06-20", ""),  # no pass or fail on one side
+            ("mobile_login", "gone"), ("playback_vod_asset", "gone"), ("app_launch_time", "gone"),
+        })
+        passed, failed = Outcome(None, "P"), Outcome(None, "F")
+        self.assertEqual((compare._change(failed, passed), compare._change(passed, failed)), ("broken", "fixed"))
+        self.assertContains(response, 'id="cmp-list"')
+        self.assertContains(response, "By feature")
 
     def test_home_compares_the_chosen_builds(self):
         response = self.client.get("/?v=26.3.0&w=26.3.1")

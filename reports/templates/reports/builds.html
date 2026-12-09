@@ -1,19 +1,56 @@
 {% extends "reports/base.html" %}
-{% load reports_extras %}
-{% block title %}Builds — QA Portal{% endblock %}
+{% load static reports_extras %}
+{% block title %}Compare {{ build }}{% if other %} vs {{ other }}{% endif %} — QA Portal{% endblock %}
 {% block content %}
-<div class="crumb"><a href="{% go 'home' %}">Home</a> › <b>Builds</b>
+<div class="crumb"><a href="{% go 'home' %}#release">Home</a> › <b>Compare builds</b>
 {% if not empty %}<span class="r"><form method="get" class="filters">{% for k, v in filters.items %}{% if v %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endif %}{% endfor %}
 <label>Build <select name="v" onchange="this.form.submit()">{% for b in choices %}<option {% if b == build %}selected{% endif %}>{{ b }}</option>{% endfor %}</select></label>
 <label>vs <select name="w" onchange="this.form.submit()"><option value="">—</option>{% for b in choices %}{% if b != build %}<option value="{{ b }}" {% if b == other %}selected{% endif %}>{{ b }}{% if b == report.production %} (production){% endif %}</option>{% endif %}{% endfor %}</select></label><noscript><button class="btn">Show</button></noscript></form></span>{% endif %}</div>
 {% if empty %}<div class="c m">No grouped run carries a build yet.</div>{% else %}
-<div class="g g3">{% for r in rows %}<div class="c"><h3>{{ r.group.label }}<span class="r d {{ r.delta|delta_tone }}">{{ r.delta|delta }}</span></h3>
-<div class="row">{% include "reports/_ring.html" with s=r.summary %}<div class="grow">
-<a class="lab" href="{% go 'tests' r.group.value b=r.batch.key o=r.other.key %}">{{ r.summary.tally.P }} / {{ r.summary.tally.results }} passed · {{ r.summary.tally.total }} tests</a>
-{% include "reports/_stack.html" with tally=r.summary.tally %}
-<div class="lab">▼ {{ r.compare.broken|length }} broken · ▲ {{ r.compare.fixed|length }} fixed{% if r.summary.p1_failed %}<span class="r d dn">P1 failed</span>{% endif %}</div></div></div>
-{% for t, s in r.types %}<a class="lab" style="margin-top:8px" href="{% go 'tests' r.group.value type=t b=r.batch.key o=r.other.key %}">{{ t }}<span class="r"><b class="t{{ s.tone }}">{{ s.rate|pct }}</b> <span class="m">{{ s.tally.P }}/{{ s.tally.results }}</span></span></a>{% endfor %}
-</div>{% empty %}<div class="c m">No group ran on {{ build }}.</div>{% endfor %}</div>
-<p class="m">Every run of a group on this build counts, whatever day it ran. Compared only where both builds have a verdict.</p>
+
+<div class="g cmp-sides{% if other %} two{% endif %}">
+{% for s in sides %}<div class="c cmp-side {% cycle 'a' 'b' %}">
+  <h3><span class="cmp-key {% cycle 'a' 'b' %}"></span>{{ s.build }}{% if s.build == report.production %} <span class="tag">production</span>{% endif %}<span class="r m">{% if s.first %}{{ s.first|date:"d M" }}{% if s.last|date:"dMY" != s.first|date:"dMY" %} – {{ s.last|date:"d M" }}{% endif %}{% else %}no run yet{% endif %}</span></h3>
+  <div class="cmp-top"><div class="cmp-donut" id="donut-{{ forloop.counter0 }}"></div>
+  <div class="grow">
+    <div class="cmp-nums">{% for k, n in s.counts.items %}<span class="num"><small><i class="dot {{ k }}"></i>{{ k|status_name }}</small><b>{{ n }}</b></span>{% endfor %}</div>
+    {% for g in s.groups %}<a class="lab" href="{% go 'tests' g.group.value b='build:'|add:s.build %}">{{ g.group.label }}<span class="r"><b class="t{{ g.rate|tone_of }}">{{ g.rate|pct }}</b> <span class="m">{{ g.tally.P }}/{{ g.tally.results }}</span></span></a>{% endfor %}
+  </div></div>
+</div>{% endfor %}
+</div>
+
+<div class="g cmp-mid">
+  <div class="c"><h3>Pass rate per day{% if history %}{% with h=history|last %} <span class="r m">{{ history.0.label }} – {{ h.label }}</span>{% endwith %}{% endif %}</h3><div class="cmp-hist" id="history"></div></div>
+  <div class="c"><h3>By feature</h3>
+    <div class="scroll"><table class="t cmp-t">
+      <tr><th>Test type / feature</th><th>{{ build }}</th>{% if other %}<th>{{ other }}</th><th>Change</th><th title="Passed on {{ other }}, failed on {{ build }}">▼</th><th title="Failed on {{ other }}, passed on {{ build }}">▲</th>{% endif %}</tr>
+      {% for f in features %}<tr><td><a href="#{{ f.id }}" data-open="{{ f.id }}">{{ f.type }} / {{ f.feature }}</a></td><td><b class="t{{ f.rate_a|tone_of }}">{{ f.rate_a|pct }}</b> <span class="m">{{ f.a.P }}/{{ f.a.results }}</span></td>{% if other %}<td><span class="t{{ f.rate_b|tone_of }}">{{ f.rate_b|pct }}</span> <span class="m">{{ f.b.P }}/{{ f.b.results }}</span></td><td class="d {{ f.delta|delta_tone }}">{{ f.delta|delta }}</td><td>{% if f.broken %}<b class="dn">{{ f.broken }}</b>{% else %}<span class="m">0</span>{% endif %}</td><td>{% if f.fixed %}<b class="up">{{ f.fixed }}</b>{% else %}<span class="m">0</span>{% endif %}</td>{% endif %}</tr>{% endfor %}
+      <tr class="tot"><td>All</td><td><b>{{ total.rate_a|pct }}</b> <span class="m">{{ total.a.P }}/{{ total.a.results }}</span></td>{% if other %}<td>{{ total.rate_b|pct }} <span class="m">{{ total.b.P }}/{{ total.b.results }}</span></td><td class="d {{ total.delta|delta_tone }}">{{ total.delta|delta }}</td><td><b class="dn">{{ total.broken }}</b></td><td><b class="up">{{ total.fixed }}</b></td>{% endif %}</tr>
+    </table></div>
+  </div>
+</div>
+
+<div class="c">
+  <h3>Every test{% if other %}, {{ other }} → {{ build }}{% endif %}
+    <span class="r cmp-tools"><label><input type="checkbox" id="cmp-changed"> Only changes and failures</label><button class="lk" type="button" data-all="1">Open all</button> · <button class="lk" type="button" data-all="0">Close all</button></span></h3>
+  <div id="cmp-list">
+  {% for f in features %}<details class="blk{% if f.broken %} bad{% elif f.a.F or f.a.I %} warn{% endif %}" id="{{ f.id }}" {% if f.open %}open{% endif %}>
+    <summary><span class="blk-t"><b>{{ f.type }} / {{ f.feature }}</b>{% if f.broken %} <span class="tag dn">▼ {{ f.broken }} broken</span>{% endif %}{% if f.fixed %} <span class="tag up">▲ {{ f.fixed }} fixed</span>{% endif %}</span>
+      <span class="blk-s m"><b class="t{{ f.rate_a|tone_of }}">{{ f.rate_a|pct }}</b>{% if other %} vs {{ f.rate_b|pct }}{% endif %}<br>{{ f.tests|length }} test{{ f.tests|length|pluralize }}</span></summary>
+    <div class="blk-b"><table class="t l cmp-tests">
+      <tr><th>Test</th><th>Model</th><th>Group</th>{% if other %}<th class="ct">{{ other }}</th>{% endif %}<th class="ct">{{ build }}</th>{% if other %}<th>Change</th>{% endif %}<th>Where it stopped</th></tr>
+      {% for t in f.tests %}<tr data-change="{{ t.change }}" data-bad="{% if t.a and t.a.status in 'FI' %}1{% endif %}">
+        <td>{{ t.case.name }}{% if t.case.p1 %} <span class="tag">P1</span>{% endif %}</td><td class="m">{{ t.case.model }}</td><td class="m">{{ t.group.label }}</td>
+        {% if other %}<td class="ct">{% include "reports/_sq.html" with o=t.b %}</td>{% endif %}<td class="ct">{% include "reports/_sq.html" with o=t.a %}</td>
+        {% if other %}<td>{% if t.change == 'broken' %}<b class="dn">▼ Broken</b>{% elif t.change == 'fixed' %}<b class="up">▲ Fixed</b>{% elif t.change == 'still' %}<span class="dn">Still failing</span>{% elif t.change == 'new' %}<span class="m">Only on {{ build }}</span>{% elif t.change == 'gone' %}<span class="m">Only on {{ other }}</span>{% elif t.change == 'passing' %}<span class="m">Passing</span>{% endif %}</td>{% endif %}
+        <td class="wrap m">{{ t.why }}</td></tr>{% endfor %}
+    </table></div>
+  </details>{% empty %}<p class="m">No test ran on {{ build }}{% if other %} or {{ other }}{% endif %}.</p>{% endfor %}
+  </div>
+</div>
+<p class="m">A build counts every run of every group on it, whatever day it ran. ▼/▲ only where both builds have a pass or fail.</p>
+{{ chart|json_script:"cmp-data" }}
+<script src="{% static 'reports/vendor/echarts-5.5.1.min.js' %}"></script>
+<script src="{% static 'reports/compare.js' %}"></script>
 {% endif %}
 {% endblock %}

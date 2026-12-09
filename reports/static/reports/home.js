@@ -31,7 +31,7 @@
     var k = tab.counts, total = k.P + k.F + k.I + k.W;
     document.getElementById("when").textContent = tab.when;
     document.getElementById("difftitle").innerHTML = (tab.vs ? "Change vs " + tab.vs : "Change") + " <span>per feature, pts</span>";
-    document.getElementById("trendtitle").innerHTML = (tab.matrix ? "PIN matrix" : "Pass rate per day") + (tab.details ? ' <a href="' + tab.details + '">Details ›</a>' : "");
+    document.getElementById("trendtitle").innerHTML = (tab.matrix ? "PIN matrix" : "Pass rate per day") + (tab.details ? ' <a href="' + tab.details + '">' + (tab.id === "release" && tab.vs ? "Compare builds ›" : "Details ›") + '</a>' : "");
     // Watershed: its PIN matrix (server-rendered, each cell opens its run) in place of the trend
     var matrix = document.getElementById("matrix"), trendBox = document.getElementById("trend");
     matrix.innerHTML = tab.matrix || "";

@@ -1,0 +1,1 @@
+{% load reports_extras %}{% if o %}<a class="sq sm {{ o.status }}" {% if o.run.result_id %}href="{% go 'run' o.run.result_id %}"{% endif %} title="{{ o.status_name }}{% if o.run.started %} · {{ o.run.started|date:'d M H:i' }}{% endif %}{% if o.run.device %} · {{ o.run.device }}{% endif %}">{{ o.status|mark }}</a>{% else %}<span class="m">–</span>{% endif %}

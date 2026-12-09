@@ -16,7 +16,7 @@ from django.views.decorators.http import require_POST
 
 from portal import exports, mail
 from portal.roles import admin_required
-from reports import charts, results, source
+from reports import charts, compare, results, source
 from reports import home as home_tabs
 from reports.models import Group, ScheduleLabel, ScriptLabel
 from reports.report import Report, tally
@@ -265,30 +265,18 @@ def run(request, result_id):
 
 @page
 def builds(request):
-    """One build across every group that ran on it, against another build."""
+    """Two builds side by side across every group that ran them: the Compare page."""
     report = request.report
     if not report.builds:
         return render(request, "reports/builds.html", request.base | {"empty": True})
-    build = request.GET.get("v") or next((b for b in reversed(report.builds) if report.build_groups(b)), "")
-    if build not in report.builds:
+    if request.GET.get("v") and request.GET["v"] not in report.builds:
         raise Http404("Unknown build")
-    other = request.GET.get("w")
-    if other not in report.builds or other == build:
-        other = report.production if report.production in report.builds and report.production != build else (
-            report._previous(build))
-    rows = []
-    for group in report.build_groups(build):
-        batch, before = report.build_batch(group, build), report.build_batch(group, other) if other else None
-        summary = report.summary(group, batch)
-        rows.append({
-            "group": group, "summary": summary, "batch": batch, "other": before,
-            "compare": report.compare(group, batch, before),
-            "delta": report.health_change(group, batch, before) if before else None,
-            "types": [(t, report.summary(group, batch, t)) for t in sorted({o.case.type for o in
-                      report.select(group, batch)}, key=report.types().index)],
-        })
-    return render(request, "reports/builds.html", request.base | {
-        "build": build, "other": other, "rows": rows, "choices": list(reversed(report.builds))})
+    build, other = home_tabs.default_builds(report, request.GET.get("v", ""), request.GET.get("w", ""))
+    data = compare.build(report, build, other)
+    chart = {"sides": [{k: s[k] for k in ("build", "counts", "rate", "p1")} for s in data["sides"]],
+             "history": data["history"], "a": build, "b": other}
+    return render(request, "reports/builds.html", request.base | data | {
+        "build": build, "other": other, "chart": chart, "choices": list(reversed(report.builds))})
 
 
 # ------------------------------------------------------------ labels

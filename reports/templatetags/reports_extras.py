@@ -2,6 +2,8 @@ from django import template
 from django.urls import reverse
 from django.utils.http import urlencode
 
+from reports.report import STATUS_NAMES, tone
+
 register = template.Library()
 KEEP = ("family", "app", "model")
 MARKS = {"P": "✓", "F": "✕", "I": "!", "W": "·"}
@@ -74,3 +76,14 @@ def duration(seconds):
         return ""
     minutes, rest = divmod(int(seconds), 60)
     return f"{minutes}:{rest:02d}"
+
+
+@register.filter
+def status_name(status):
+    return STATUS_NAMES[status]
+
+
+@register.filter
+def tone_of(rate):
+    """The colour of a pass rate: P, I, F, or W when there is none."""
+    return tone(rate)
