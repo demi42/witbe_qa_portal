@@ -153,8 +153,8 @@ table.pick tr.on td{background:var(--soft)}.pick td{vertical-align:middle}
 .hm-nums b{display:block;font-size:20px;line-height:1.2;font-variant-numeric:tabular-nums}.hm-nums small{font-size:11px;color:var(--ink2)}
 .hm-nums i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:5px}
 @media(max-width:640px){.hm-grid{grid-template-columns:minmax(0,1fr)}.hm-chart{height:260px}.hm-build{margin-left:0}}
-@media (prefers-color-scheme:dark){:root:not([data-theme=light]) :is(.hm-tabs,.hm-card){box-shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.25)}}
-:root[data-theme=dark] :is(.hm-tabs,.hm-card){box-shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.25)}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) :is(.hm-tabs,.hm-card,.hm-cmp summary){box-shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.25)}}
+:root[data-theme=dark] :is(.hm-tabs,.hm-card,.hm-cmp summary){box-shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.25)}
 .fade{animation:fade .45s ease}@keyframes fade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 
 /* results and logs (RTLweb witbeResults / witbeSteps) */
@@ -224,3 +224,19 @@ table.t th{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:va
 .cmp-tools{display:flex;gap:10px;align-items:center;font-size:13px;color:var(--ink2);font-weight:400}.cmp-tools label{display:flex;gap:5px;align-items:center}
 .cmp-tests{table-layout:fixed}.cmp-tests th:first-child{width:28%}.cmp-tests th:nth-child(2){width:11%}.cmp-tests th:nth-child(3){width:9%}.cmp-tests th.ct{width:9%}.cmp-tests th:nth-last-child(2):not(.ct){width:13%}.cmp-tests td{overflow:hidden;text-overflow:ellipsis}.cmp-tests .sq{min-width:30px;height:22px}.cmp-tests th.ct,.cmp-tests td.ct{text-align:center}.cmp-tests td{vertical-align:middle}.tag.dn{color:var(--fail);border-color:currentColor}.tag.up{color:var(--pass);border-color:currentColor}
 @media(max-width:900px){.cmp-sides.two,.cmp-mid{grid-template-columns:minmax(0,1fr)}.cmp-top{flex-wrap:wrap}}
+/* home: Compare menu at the right of the tabs; day comparison */
+.hm-bar{display:flex;gap:12px;align-items:center;margin:12px 0 18px}.hm-bar .hm-tabs{margin:0;min-width:0}
+.hm-cmp{position:relative;margin-left:auto;flex:none}
+.hm-cmp summary{list-style:none;display:flex;gap:7px;align-items:center;cursor:pointer;font-weight:600;color:var(--ink2);padding:14px 18px;border-radius:16px;background:var(--card);box-shadow:0 1px 2px rgba(16,24,40,.05),0 8px 24px rgba(16,24,40,.06)}
+.hm-cmp summary::-webkit-details-marker{display:none}.hm-cmp summary:hover,.hm-cmp[open] summary{color:var(--accent)}.hm-cmp summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.hm-pop{position:absolute;right:0;top:calc(100% + 8px);z-index:20;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;display:grid;gap:12px;box-shadow:0 12px 32px rgba(16,24,40,.16)}
+.hm-pop form{display:grid;grid-template-columns:52px auto auto auto auto;gap:8px;align-items:center;font-size:13px;color:var(--ink2);white-space:nowrap}.hm-pop b{color:var(--ink)}.hm-pop select{border-radius:999px;padding:4px 10px;font-weight:600}
+.cmp-day td:first-child{max-width:260px;overflow:hidden;text-overflow:ellipsis}.cmp-day tr.none td{color:var(--ink3)}.sm-lab{font-size:12px;margin:-4px 0 8px}
+@media(max-width:640px){.hm-bar{flex-wrap:wrap}.hm-cmp{margin-left:0}.hm-pop{left:0;right:auto}.hm-pop form{grid-template-columns:auto auto}}
+/* results list: why a run failed */
+.vf{font-weight:600;color:var(--ink)}.vf.to-verify{color:var(--inc);border-color:currentColor}
+.vf-c{min-width:130px}a.vf:hover{color:var(--accent);border-color:currentColor}
+/* triage details */
+.tg{display:flex;gap:20px;align-items:flex-start;padding-top:12px}.tg dl{flex:1;min-width:0;margin:0;display:grid;grid-template-columns:130px minmax(0,1fr);gap:10px 14px;font-size:14px;line-height:1.45}.tg dt{color:var(--ink3);font-size:13px}.tg dd{margin:0;overflow-wrap:anywhere}.tg-c+.tg-c{margin-top:8px}
+.tg-img{flex:none;max-width:36%}.tg-img img{display:block;max-width:100%;max-height:340px;border-radius:10px;border:1px solid var(--line)}.tg .up{color:var(--pass)}.tg .dn{color:var(--fail)}.blk-s .up{color:var(--pass)}
+@media(max-width:700px){.tg{flex-direction:column}.tg dl{grid-template-columns:minmax(0,1fr);gap:2px}.tg dd{margin-bottom:8px}.tg-img{max-width:100%}}

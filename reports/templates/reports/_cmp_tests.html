@@ -1,0 +1,18 @@
+{% load reports_extras %}<div class="c">
+  <h3>Every test{% if old %}, {{ old }} → {{ new }}{% endif %}
+    <span class="r cmp-tools"><label><input type="checkbox" id="cmp-changed"> Only changes and failures</label><button class="lk" type="button" data-all="1">Open all</button> · <button class="lk" type="button" data-all="0">Close all</button></span></h3>
+  <div id="cmp-list">
+  {% for f in features %}<details class="blk{% if f.broken %} bad{% elif f.a.F or f.a.I %} warn{% endif %}" id="{{ f.id }}" {% if f.open %}open{% endif %}>
+    <summary><span class="blk-t"><b>{{ f.type }} / {{ f.feature }}</b>{% if f.broken %} <span class="tag dn">▼ {{ f.broken }} broken</span>{% endif %}{% if f.fixed %} <span class="tag up">▲ {{ f.fixed }} fixed</span>{% endif %}</span>
+      <span class="blk-s m"><b class="t{{ f.rate_a|tone_of }}">{{ f.rate_a|pct }}</b>{% if old %} vs {{ f.rate_b|pct }}{% endif %}<br>{{ f.tests|length }} test{{ f.tests|length|pluralize }}</span></summary>
+    <div class="blk-b"><table class="t l cmp-tests">
+      <tr><th>Test</th><th>Model</th><th>Group</th>{% if old %}<th class="ct">{{ old }}</th>{% endif %}<th class="ct">{{ new }}</th>{% if old %}<th>Change</th>{% endif %}<th>Where it stopped</th></tr>
+      {% for t in f.tests %}<tr data-change="{{ t.change }}" data-bad="{% if t.a and t.a.status in 'FI' %}1{% endif %}">
+        <td>{{ t.case.name }}{% if t.case.p1 %} <span class="tag">P1</span>{% endif %}</td><td class="m">{{ t.case.model }}</td><td class="m">{{ t.group.label }}</td>
+        {% if old %}<td class="ct">{% include "reports/_sq.html" with o=t.b %}</td>{% endif %}<td class="ct">{% include "reports/_sq.html" with o=t.a %}</td>
+        {% if old %}<td>{% if t.change == 'broken' %}<b class="dn">▼ Broken</b>{% elif t.change == 'fixed' %}<b class="up">▲ Fixed</b>{% elif t.change == 'still' %}<span class="dn">Still failing</span>{% elif t.change == 'new' %}<span class="m">Only on {{ new }}</span>{% elif t.change == 'gone' %}<span class="m">Only on {{ old }}</span>{% elif t.change == 'passing' %}<span class="m">Passing</span>{% endif %}</td>{% endif %}
+        <td class="wrap m">{{ t.why }}</td></tr>{% endfor %}
+    </table></div>
+  </details>{% empty %}<p class="m">No test ran on {{ new }}{% if old %} or {{ old }}{% endif %}.</p>{% endfor %}
+  </div>
+</div>

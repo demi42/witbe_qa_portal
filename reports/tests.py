@@ -16,7 +16,7 @@ from django.contrib.auth.models import User
 from django.core import mail as outbox
 from django.core.cache import cache
 from django.core.management import call_command
-from django.db import connections
+from django.db import DatabaseError, connections
 from django.test import Client, SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -461,6 +461,49 @@ class Pages(Base):
         self.assertContains(logs, "History in the report")
         self.assertEqual(self.client.get("/results/999999/").status_code, 404)
 
+    def test_results_say_why_a_run_failed(self):
+        def failed(**triage):
+            r = self.result(status="Failed")
+            if triage:
+                self.add(src.Triage, result_id=r.id, created_at=self.now, **triage)
+            return r.id
+
+        expected = {
+            failed(state="agreed", category="script", subtype="timing", cause="Too early."): ("Script", "Timing"),
+            failed(state="proven", category="environment", subtype="network"): ("Env", "Network"),
+            failed(state="agreed", category="environment", subtype="witbe_platform"): ("Witbe", ""),
+            failed(state="not_proven", votes='{"script/timing": 3, "app/crash": 2}', missing="Look at it.",
+                   candidates='[{"label": "app/crash", "for": "It closed.", "against": "No log."}]'): ("To verify", ""),
+            failed(state="not_proven", user_category="app"): ("App", ""),  # a person's check wins
+            failed(state="agreed", category="environment", subtype="witbe_platform",
+                   user_category="script"): ("Script", ""),
+            failed(): None,  # nobody looked yet
+        }
+        first = next(iter(expected))
+        # a further failure of the same run says nothing of its own
+        self.add(src.Triage, result_id=first, state="also_failed", created_at=self.now, failed_step="Channel 2")
+        page = self.client.get("/results/?days=1")
+        shown = {r.id: r for r in page.context["rows"]}
+        self.assertEqual({i: (w["group"], w["reason"]) if (w := shown[i].triage) else None for i in expected}, expected)
+        self.assertEqual(shown[first].triage["note"], "AI answer, not checked: Too early.")
+        self.assertContains(page, ">To verify</a>")
+        self.assertIn(b"To verify", self.client.get("/results/?format=csv").content)
+
+        # the details page: admins only, linked from Results for them only
+        details = self.client.get("/triage/")
+        unclear = list(expected)[3]
+        self.assertEqual({r["id"] for r in details.context["runs"]}, {i for i, w in expected.items() if w})
+        for text in ("Channel 2", "Too early.", "3 × Script · Timing", "It closed.", "Look at it."):
+            self.assertContains(details, text)
+        self.assertEqual([r["id"] for r in self.client.get(f"/triage/?result={unclear}").context["runs"]], [unclear])
+        self.assertEqual([r["id"] for r in self.client.get("/triage/?group=To+verify").context["runs"]], [unclear])
+        self.assertContains(page, f'href="/triage/?result={unclear}"')
+        anonymous = Client()
+        self.assertNotContains(anonymous.get("/results/?days=1"), "/triage/")
+        self.assertRedirects(anonymous.get("/triage/"), "/login/?next=/triage/")
+        with mock.patch.object(src.Triage.objects, "filter", side_effect=DatabaseError("denied")):
+            self.assertEqual(self.client.get("/results/?refresh=1").status_code, 200)
+
     def test_home_has_a_tab_per_group_release_and_type(self):
         response = self.client.get("/")
         rows = response.context["rows"]
@@ -524,6 +567,25 @@ class Pages(Base):
         self.assertEqual((compare._change(failed, passed), compare._change(passed, failed)), ("broken", "fixed"))
         self.assertContains(response, 'id="cmp-list"')
         self.assertContains(response, "By feature")
+
+    def test_compare_days_puts_both_result_tables_side_by_side(self):
+        home = self.client.get("/")
+        days = home.context["days"]
+        self.assertGreaterEqual(len(days), 2)
+        self.assertContains(home, 'class="hm-cmp"')
+        self.assertEqual((home.context["cmp_right"], home.context["cmp_left"]), (days[0], days[1]))
+        response = self.client.get(f"/compare/?d1={days[1]}&d2={days[0]}")
+        c = response.context
+        left, right = c["sides"]
+        self.assertEqual((left["day"], right["day"]), (days[1], days[0]))
+        # one row per feature of either day, in the same order, so the tables line up
+        self.assertEqual([r["name"] for r in left["rows"]], [r["name"] for r in right["rows"]])
+        self.assertEqual(len(left["rows"]), len(c["features"]))
+        self.assertEqual(right["total"]["tally"].total, sum(right["counts"].values()))
+        self.assertContains(response, 'id="cmp-list"')
+        one = self.client.get(f"/compare/?d1={days[1]}&d2={days[0]}&g=daily").context
+        self.assertTrue(all(t["group"] == "daily" for f in one["features"] for t in f["tests"]))
+        self.assertEqual(self.client.get("/compare/?g=nope").status_code, 404)
 
     def test_home_compares_the_chosen_builds(self):
         response = self.client.get("/?v=26.3.0&w=26.3.1")

@@ -3,7 +3,7 @@
 {% block title %}Results — QA Portal{% endblock %}
 {% block content %}
 <div class="crumb"><b>Results</b> <span class="m">every run in the Witbe DB, as it is</span>
-  <span class="r"><a class="btn sm" href="{% here refresh=1 %}" title="Read the database again, not the copy of the last minute">Refresh</a><a class="btn sm" href="{% here format='csv' refresh='' %}">CSV</a></span></div>
+  <span class="r">{% if user.is_superuser %}<a class="btn sm" href="{% url 'reports:triage' %}" title="Why runs failed, in detail (admins only)">Triage details</a>{% endif %}<a class="btn sm" href="{% here refresh=1 %}" title="Read the database again, not the copy of the last minute">Refresh</a><a class="btn sm" href="{% here format='csv' refresh='' %}">CSV</a></span></div>
 <form method="get" class="c rs-filters">
   {% for name, label, options, value in filters_ %}<label><span>{{ label }}</span><select name="{{ name }}" onchange="this.form.submit()"><option value="">All</option>{% for o in options %}<option value="{{ o }}" {% if o == value %}selected{% endif %}>{% if name == 'script' %}{{ o|cut:"Scripts/" }}{% else %}{{ o|default:"(empty)" }}{% endif %}</option>{% endfor %}</select></label>{% endfor %}
   <label><span>Last days</span><select name="days" onchange="this.form.submit()">{% for d in day_choices %}<option {% if d == days %}selected{% endif %}>{{ d }}</option>{% endfor %}</select></label>
@@ -11,12 +11,13 @@
   <a class="lk" href="{% url 'reports:results' %}">Reset</a><noscript><button class="btn">Show</button></noscript>
 </form>
 <div class="rs-counts"><b>{{ rows|length }}</b> result{{ rows|length|pluralize }}{% for k, label, n in counts %}{% if n %} <span><i class="dot {{ k }}"></i>{{ n }} {{ label|lower }}</span>{% endif %}{% endfor %}</div>
-<div class="c"><div class="scroll tall"><table class="t l rs"><tr><th>Result</th><th>Device</th><th>Model</th><th>Provider</th><th>Version</th><th>Start</th><th>End</th><th>Status</th><th>Script</th><th>Links</th></tr>
+<div class="c"><div class="scroll tall"><table class="t l rs"><tr><th>Result</th><th>Device</th><th>Model</th><th>Provider</th><th>Version</th><th>Start</th><th>End</th><th>Status</th><th title="Why it failed">Verification</th><th>Script</th><th>Links</th></tr>
 {% for r in rows %}<tr><td><a href="{% url 'reports:logs' r.id %}" title="Steps and logs">{{ r.id }}</a></td>
 <td class="nw"><a class="sub" href="{% here device=r.device refresh='' %}" title="Only {{ r.device }}">{{ r.device }}</a></td><td class="nw">{{ r.model }}</td><td>{{ r.provider }}</td><td class="nw">{{ r.version }}</td>
 <td class="nw">{{ r.started|date:"d M H:i:s" }}</td><td class="nw">{% if r.ended %}{{ r.ended|date:"H:i:s" }} <span class="m">{{ r.seconds|duration }}</span>{% else %}<span class="m">running</span>{% endif %}</td>
 <td class="nw"><i class="mk {{ r.mark }}">{{ r.mark|mark }}</i> {{ r.status }}</td>
+<td class="vf-c">{% if r.triage %}{% if user.is_superuser %}<a class="tag vf {{ r.triage.group|slugify }}" href="{% url 'reports:triage' %}?result={{ r.id }}" title="{{ r.triage.note }}">{{ r.triage.group }}</a>{% else %}<span class="tag vf {{ r.triage.group|slugify }}" title="{{ r.triage.note }}">{{ r.triage.group }}</span>{% endif %}{% if r.triage.reason %} <span title="{{ r.triage.note }}">{{ r.triage.reason }}</span>{% endif %}{% elif r.mark in "FI" %}<span class="m" title="Not looked at yet">–</span>{% endif %}</td>
 <td class="wrap"><a class="sub" href="{% here script=r.script refresh='' %}" title="Only {{ r.script }}">{{ r.script|cut:"Scripts/" }}</a></td>
 <td class="nw"><span class="rs-links">{% for label, url in r.links %}<a href="{{ url }}" target="_blank" rel="noopener noreferrer">{{ label }}</a>{% endfor %}</span></td></tr>
-{% empty %}<tr><td colspan="10" class="m">No results{% if days == 1 %} in the last day{% else %} in the last {{ days }} days{% endif %} with these filters.</td></tr>{% endfor %}</table></div></div>
+{% empty %}<tr><td colspan="11" class="m">No results{% if days == 1 %} in the last day{% else %} in the last {{ days }} days{% endif %} with these filters.</td></tr>{% endfor %}</table></div></div>
 {% endblock %}

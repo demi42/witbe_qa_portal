@@ -1,0 +1,45 @@
+{% extends "reports/base.html" %}
+{% load static reports_extras %}
+{% block title %}Compare {{ left|date:"d M" }} and {{ right|date:"d M" }} — QA Portal{% endblock %}
+{% block content %}
+<div class="crumb"><a href="{% go 'home' %}">Home</a> › <b>Compare days</b>
+{% if not empty %}<span class="r"><form method="get" class="filters">{% for k, v in filters.items %}{% if v %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endif %}{% endfor %}
+<label>Day <select name="d1" onchange="this.form.submit()">{% for d in available %}<option value="{{ d|date:'Y-m-d' }}" {% if d == left %}selected{% endif %}>{{ d|date:"D d M" }}</option>{% endfor %}</select></label>
+<label>vs <select name="d2" onchange="this.form.submit()">{% for d in available %}<option value="{{ d|date:'Y-m-d' }}" {% if d == right %}selected{% endif %}>{{ d|date:"D d M" }}</option>{% endfor %}</select></label>
+<label>Group <select name="g" onchange="this.form.submit()"><option value="">All</option>{% for g in groups %}<option value="{{ g.value }}" {% if g.value == group %}selected{% endif %}>{{ g.label }}</option>{% endfor %}</select></label>
+<noscript><button class="btn">Show</button></noscript></form></span>{% endif %}</div>
+{% if empty %}<div class="c m">No grouped run yet.</div>{% else %}
+
+<div class="g cmp-sides{% if sides|length == 2 %} two{% endif %}">
+{% for s in sides %}<div class="c cmp-side {% if forloop.last %}a{% else %}b{% endif %}">
+  <h3><span class="cmp-key {% if forloop.last %}a{% else %}b{% endif %}"></span>{{ s.day|date:"D d M" }}{% for b in s.builds %} <span class="tag">{{ b }}</span>{% endfor %}
+    <span class="r"><a class="lk" href="{% go 'home' d=s.day|date:'Y-m-d' %}">Open day ›</a></span></h3>
+  <div class="cmp-top"><div class="cmp-donut" id="donut-{{ forloop.counter0 }}"></div>
+  <div class="grow">
+    <div class="cmp-nums">{% for k, n in s.counts.items %}<span class="num"><small><i class="dot {{ k }}"></i>{{ k|status_name }}</small><b>{{ n }}</b></span>{% endfor %}</div>
+    {% if s.groups %}<div class="m sm-lab">{{ s.groups|join:" · " }}{% if s.p1 %} · <b class="dn">P1 failed</b>{% endif %}</div>{% endif %}
+  </div></div>
+</div>{% endfor %}
+</div>
+
+<div class="g cmp-sides{% if sides|length == 2 %} two{% endif %}">
+{% for s in sides %}<div class="c">
+  <h3>Result {{ s.day|date:"d M" }}</h3>
+  <div class="scroll"><table class="t cmp-t cmp-day">
+    <tr><th>Test type / feature</th><th>Pass rate</th><th>Passed</th><th>Failed</th><th>Incomplete</th><th>Not run</th>{% if forloop.last and sides|length == 2 %}<th>vs {{ left|date:"d M" }}</th>{% endif %}</tr>
+    {% for r in s.rows %}<tr{% if not r.tally.total %} class="none"{% endif %}><td><a href="#{{ r.id }}" data-open="{{ r.id }}" title="{{ r.name }}">{{ r.name }}</a></td>
+      {% if r.tally.total %}<td><b class="t{{ r.rate|tone_of }}">{{ r.rate|pct }}</b></td><td>{{ r.tally.P }}</td><td>{% if r.tally.F %}<b class="dn">{{ r.tally.F }}</b>{% else %}0{% endif %}</td><td>{{ r.tally.I }}</td><td>{{ r.tally.W }}</td>
+      {% else %}<td class="m" colspan="5">did not run</td>{% endif %}
+      {% if forloop.parentloop.last and sides|length == 2 %}<td class="d {{ r.delta|delta_tone }}">{{ r.delta|delta }}</td>{% endif %}</tr>{% endfor %}
+    <tr class="tot"><td>All</td><td>{{ s.total.rate|pct }}</td><td>{{ s.total.tally.P }}</td><td>{{ s.total.tally.F }}</td><td>{{ s.total.tally.I }}</td><td>{{ s.total.tally.W }}</td>{% if forloop.last and sides|length == 2 %}<td class="d {{ total.delta|delta_tone }}">{{ total.delta|delta }}</td>{% endif %}</tr>
+  </table></div>
+</div>{% endfor %}
+</div>
+
+{% include "reports/_cmp_tests.html" with new=right|date:"d M" old=left|date:"d M" %}
+<p class="m">A day runs from 06:00 to 06:00 and counts every group that ran then{% if group %} (here only {{ group|title }}){% endif %}. ▼/▲ only where both days have a pass or fail.</p>
+{{ chart|json_script:"cmp-data" }}
+<script src="{% static 'reports/vendor/echarts-5.5.1.min.js' %}"></script>
+<script src="{% static 'reports/compare.js' %}"></script>
+{% endif %}
+{% endblock %}

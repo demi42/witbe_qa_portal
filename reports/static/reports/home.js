@@ -138,6 +138,12 @@
   document.querySelectorAll(".hm-build select").forEach(function (s) {
     s.addEventListener("change", function () { s.form.action = "#" + current; }, true);
   });
+  // the Compare menu closes on a click outside it or Escape
+  var cmp = document.getElementById("cmp");
+  if (cmp) {
+    document.addEventListener("click", function (e) { if (cmp.open && !cmp.contains(e.target)) cmp.open = false; });
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape" && cmp.open) { cmp.open = false; cmp.querySelector("summary").focus(); } });
+  }
   // resizing only re-fits the charts and the pill; it doesn't replay the animation
   window.addEventListener("resize", function () {
     Object.keys(charts).forEach(function (k) { charts[k].resize(); });

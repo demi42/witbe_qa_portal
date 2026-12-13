@@ -15,8 +15,20 @@
 </div>
 
 {% if not rows %}<div class="c m">No grouped runs yet. A cycle gets its group from its suite (Planner › Suites › Group).</div>{% else %}
-<div class="hm-tabs" role="tablist" aria-label="View" id="tabs"><span class="pill" id="pill"></span>
+<div class="hm-bar"><div class="hm-tabs" role="tablist" aria-label="View" id="tabs"><span class="pill" id="pill"></span>
   {% for row in rows %}{% if not forloop.first %}<span class="sep"></span>{% endif %}{% for t in row %}<button role="tab" data-id="{{ t.id }}" aria-selected="false" tabindex="-1">{{ t.name }}<i class="d{{ t.tone }}"></i></button>{% endfor %}{% endfor %}
+</div>
+  <details class="hm-cmp" id="cmp"><summary><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M7 4 3 8l4 4M3 8h13M17 12l4 4-4 4M21 16H8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Compare</summary>
+    <div class="hm-pop">
+      {% if days %}<form method="get" action="{% url 'reports:compare' %}">{% for k, v in filters.items %}{% if v %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endif %}{% endfor %}
+        <b>Days</b><select name="d1" aria-label="First day">{% for d in days %}<option value="{{ d|date:'Y-m-d' }}" {% if d == cmp_left %}selected{% endif %}>{{ d|date:"D d M" }}</option>{% endfor %}</select>
+        <span>vs</span><select name="d2" aria-label="Second day">{% for d in days %}<option value="{{ d|date:'Y-m-d' }}" {% if d == cmp_right %}selected{% endif %}>{{ d|date:"D d M" }}</option>{% endfor %}</select>
+        <button class="btn pri">Compare</button></form>{% endif %}
+      {% if choices %}<form method="get" action="{% url 'reports:builds' %}">{% for k, v in filters.items %}{% if v %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endif %}{% endfor %}
+        <b>Builds</b><select name="v" aria-label="Build">{% for b in choices %}<option {% if b == build %}selected{% endif %}>{{ b }}</option>{% endfor %}</select>
+        <span>vs</span><select name="w" aria-label="Compared with"><option value="">—</option>{% for b in choices %}<option value="{{ b }}" {% if b == other %}selected{% endif %}>{{ b }}</option>{% endfor %}</select>
+        <button class="btn pri">Compare</button></form>{% endif %}
+    </div></details>
 </div>
 
 <section id="view" class="hm-grid" aria-live="polite">

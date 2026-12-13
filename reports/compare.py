@@ -1,10 +1,17 @@
-"""Two builds side by side: the Compare page (/builds/?v=A&w=B).
+"""Two builds, or two days, side by side.
 
+Builds (/builds/?v=A&w=B)
 Layout (user, 2026-12-09): each build's result left and right; under them the
 pass rate per day between the two builds' dates, with a feature table beside it
 (like the group page's Table view); under that every test, by feature, in
 sections that open. A test's change reads from B (w) to A (v): B is usually the
 older build.
+
+Days (/compare/?d1=&d2=, user 2026-12-09): opened from the Compare menu at the
+right of the home tabs. Each day's result table (per feature, like the group
+page's Table view) left and right, the older day left, rows lined up; the
+right one says the change. Under them the same test list as for builds. A day
+is every group that ran that day (06:00 to 06:00), or one group (g=).
 """
 
 from __future__ import annotations
@@ -95,9 +102,8 @@ def _day(when):
     return (timezone.localtime(when) - DAY_STARTS).date()
 
 
-def build(report: Report, a: str, b: str) -> dict:
-    rows_a, rows_b = _across(report, a), _across(report, b)
-    sides = [_side(report, a, rows_a), _side(report, b, rows_b)] if b else [_side(report, a, rows_a)]
+def _tests(report, rows_a, rows_b, compared):
+    """Every test by feature, from rows_b (older) to rows_a, and the feature totals."""
     bad = {o.run.result_id for o in [*rows_a.values(), *rows_b.values()] if o.status in "FI" and o.run}
     why = source.last_failed_step(bad)
 
@@ -107,7 +113,7 @@ def build(report: Report, a: str, b: str) -> dict:
         new, old = rows_a.get(key), rows_b.get(key)
         features[(case.type, case.feature)].append({
             "case": case, "group": group, "a": new, "b": old,
-            "change": _change(new, old) if b else "",
+            "change": _change(new, old) if compared else "",
             "why": (why.get(new.run.result_id, "") if new and new.run and new.status in "FI" else ""),
         })
 
@@ -136,4 +142,55 @@ def build(report: Report, a: str, b: str) -> dict:
     total = {"a": tally(total_a), "b": tally(total_b), "rate_a": ra, "rate_b": rb,
              "delta": round(ra - rb, 1) if ra is not None and rb is not None else None,
              "broken": sum(f["broken"] for f in out), "fixed": sum(f["fixed"] for f in out)}
-    return {"sides": sides, "history": _history(report, a, b, sides), "features": out, "total": total}
+    return out, total
+
+
+def build(report: Report, a: str, b: str) -> dict:
+    rows_a, rows_b = _across(report, a), _across(report, b)
+    sides = [_side(report, a, rows_a), _side(report, b, rows_b)] if b else [_side(report, a, rows_a)]
+    features, total = _tests(report, rows_a, rows_b, bool(b))
+    return {"sides": sides, "history": _history(report, a, b, sides), "features": features, "total": total}
+
+
+# ------------------------------------------------------------ days
+
+
+def result_days(report: Report) -> list:
+    """Every day a grouped run started, newest first."""
+    return sorted({report._day(r) for r in report.runs if r.started and r.group in report.groups}, reverse=True)
+
+
+def _on_day(report, day, group=None) -> dict:
+    """{(group, case): outcome} of every group (or one) that ran on the day."""
+    out = {}
+    for g in [group] if group else report.groups:
+        batch = report.day_batch(g, day.isoformat()) if day else None
+        for o in report.select(g, batch) if batch else []:
+            out[(g, o.case)] = o
+    return out
+
+
+def _day_side(day, rows, features, key):
+    """One day's header and its result table, a row per feature of either day so both tables line up."""
+    outcomes = list(rows.values())
+    t = tally(outcomes)
+    runs = sorted((r for o in outcomes for r in o.attempts if r.started), key=lambda r: r.started)
+    return {
+        "day": day, "counts": {"P": t.P, "F": t.F, "I": t.I, "W": t.W}, "rate": _rate(outcomes),
+        "p1": any(o.case.p1 and o.status == "F" for o in outcomes),
+        "builds": list(dict.fromkeys(r.build for r in runs if r.build)),
+        "groups": sorted({g.label for g, _c in rows}),
+        "rows": [{"id": f["id"], "name": f"{f['type']} / {f['feature']}", "tally": f[key], "rate": f["rate_" + key],
+                  "delta": f["delta"] if key == "a" else None} for f in features],
+        "total": {"tally": t, "rate": _rate(outcomes)},
+    }
+
+
+def days(report: Report, left, right, group=None) -> dict:
+    """The left (older) day and the right one; the change reads from left to right."""
+    rows_l, rows_r = _on_day(report, left, group), _on_day(report, right, group)
+    features, total = _tests(report, rows_r, rows_l, left is not None)
+    sides = [_day_side(right, rows_r, features, "a")]
+    if left is not None:
+        sides.insert(0, _day_side(left, rows_l, features, "b"))
+    return {"sides": sides, "features": features, "total": total}

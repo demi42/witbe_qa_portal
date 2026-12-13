@@ -1,0 +1,29 @@
+{% extends "reports/base.html" %}
+{% load reports_extras %}
+{% block title %}Triage — QA Portal{% endblock %}
+{% block content %}
+<div class="crumb"><a href="{% url 'reports:results' %}">Results</a> › {% if one %}<a href="{% url 'reports:triage' %}">Triage</a> › <b>{{ one }}</b>{% else %}<b>Triage</b> <span class="m">why runs failed, only for admins</span>
+  <span class="r"><form method="get" class="filters">{% if group %}<input type="hidden" name="group" value="{{ group }}">{% endif %}<label>Last days <select name="days" onchange="this.form.submit()">{% for d in day_choices %}<option {% if d == days %}selected{% endif %}>{{ d }}</option>{% endfor %}</select></label><noscript><button class="btn">Show</button></noscript></form></span>{% endif %}</div>
+{% if not one %}<div class="rs-counts"><span class="seg"><a href="{% here group='' %}" {% if not group %}aria-current="true"{% endif %}>All {{ total }}</a>{% for g, n in groups %}<a href="{% here group=g %}" {% if g == group %}aria-current="true"{% endif %}>{{ g }} {{ n }}</a>{% endfor %}</span>
+  <span>{{ checked }} of {{ total }} checked by a person, the others are AI answers</span></div>{% endif %}
+{% for r in runs %}<details class="blk" id="r-{{ r.id }}" {% if one %}open{% endif %}>
+  <summary><i class="mk {{ r.mark }}">{{ r.mark|mark }}</i>
+    <span class="blk-t"><span><b>{{ r.name }}</b> <span class="tag vf {{ r.group|slugify }}">{{ r.group }}</span>{% if r.reason %} {{ r.reason }}{% endif %}</span><span class="blk-n">{{ r.t.failed_step }}</span></span>
+    <span class="blk-s m">{% if r.checked %}<b class="up">✓ Checked</b>{% else %}AI answer{% endif %}<br>{{ r.id }} · {{ r.started|date:"d M H:i" }}</span></summary>
+  <div class="blk-b tg">
+    <dl>
+      {% if r.checked %}<dt>Checked</dt><dd><b>{{ r.group }}{% if r.reason %} · {{ r.reason }}{% endif %}</b>{% if r.t.user_comment %}<br>{{ r.t.user_comment }}{% endif %}<br><span class="m">{{ r.t.checked_by|default:"" }}{% if r.t.checked_at %} · {{ r.t.checked_at|date:"d M Y H:i" }}{% endif %}</span></dd>{% endif %}
+      <dt>AI answer</dt><dd><b>{{ r.ai|default:"Not clear" }}</b>{% if r.t.cause %}<br>{{ r.t.cause }}{% endif %}</dd>
+      {% if r.votes %}<dt>Votes</dt><dd>{% for label, n in r.votes %}{{ n }} × {{ label }}{% if not forloop.last %}, {% endif %}{% endfor %}</dd>{% endif %}
+      {% if r.candidates %}<dt>Possible causes</dt><dd>{% for c in r.candidates %}<div class="tg-c"><b>{{ c.label }}</b>{% if c.pro %}<br><span class="up">For:</span> {{ c.pro }}{% endif %}{% if c.con %}<br><span class="dn">Against:</span> {{ c.con }}{% endif %}</div>{% endfor %}</dd>{% endif %}
+      {% if r.t.missing %}<dt>What would decide</dt><dd>{{ r.t.missing }}</dd>{% endif %}
+      {% if r.action %}<dt>Next action</dt><dd>{{ r.action }}</dd>{% endif %}
+      {% if r.also %}<dt>Also failed</dt><dd>{% for a in r.also %}<div class="tg-c"><b><a href="{% url 'reports:logs' r.id %}#line-{{ a.step_idx }}">{{ a.failed_step }}</a></b>{% if a.image %} · <a href="{{ a.image }}" target="_blank" rel="noopener noreferrer">Picture</a>{% endif %}<br>{{ a.cause|default:"" }}</div>{% endfor %}</dd>{% endif %}
+      <dt>Run</dt><dd><a href="{% url 'reports:logs' r.id %}{% if r.t.step_idx >= 0 %}#line-{{ r.t.step_idx }}{% endif %}">Steps and logs of {{ r.id }}</a> · {{ r.status }} · {{ r.device }} · {{ r.model }}<br><span class="m">{{ r.script }}</span></dd>
+      {% if r.t.same_as %}<dt>Same failure</dt><dd><a href="{% url 'reports:logs' r.t.same_as %}">as run {{ r.t.same_as }}</a></dd>{% endif %}
+      <dt>Answered</dt><dd class="m">{{ r.t.created_at|date:"d M Y H:i" }}{% if r.engine %} · {{ r.engine }}{% endif %}{% if r.t.group_id %} · failure group {{ r.t.group_id }}{% endif %}</dd>
+    </dl>
+    {% if r.t.image %}<a class="tg-img" href="{{ r.t.image }}" target="_blank" rel="noopener noreferrer"><img src="{{ r.t.image }}" alt="Screen at the failure" loading="lazy" onerror="this.hidden=true"></a>{% endif %}
+  </div>
+</details>{% empty %}<div class="c m">{% if one %}Run {{ one }} has no triage answer yet.{% else %}No triaged run in the last {{ days }} days{% if group %} in {{ group }}{% endif %}.{% endif %}</div>{% endfor %}
+{% endblock %}

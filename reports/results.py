@@ -20,6 +20,7 @@ from django.conf import settings
 from django.core.cache import cache
 from django.utils import timezone
 
+from reports import triage
 from reports.source import status_of
 from witbesource import models as src
 
@@ -49,6 +50,7 @@ class Row:
     provider: str = ""
     version: str = ""
     environment: dict = field(default_factory=dict)
+    triage: dict = field(default_factory=dict)  # why it failed (triage.answer); empty when nobody looked yet
 
     @property
     def mark(self):
@@ -138,6 +140,9 @@ def rows(days: int, fresh=False) -> list[Row]:
         devices = {d["result_id"]: d for d in src.DeviceResult.objects.filter(
             result_id__in=[r["id"] for r in results]).values("result_id", "provider", "software_version")}
         found = [_row(r, devices.get(r["id"])) for r in results]
+        why = triage.answers([r.id for r in found if r.mark in "FI"])
+        for r in found:
+            r.triage = why.get(r.id, {})
         cache.set(key, found, LIST_SECONDS)
     return found
 

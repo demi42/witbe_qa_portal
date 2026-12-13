@@ -16,7 +16,7 @@ from django.views.decorators.http import require_POST
 
 from portal import exports, mail
 from portal.roles import admin_required
-from reports import charts, compare, results, source
+from reports import charts, compare, results, source, triage
 from reports import home as home_tabs
 from reports.models import Group, ScheduleLabel, ScriptLabel
 from reports.report import Report, tally
@@ -130,7 +130,10 @@ def home(request):
     build, other = home_tabs.default_builds(report, request.GET.get("v", ""), request.GET.get("w", ""))
     rows = home_tabs.Tabs(report, filters, build, other, day).all()
     scope = _scope(report, filters, {k: request.GET.get(k, "") for k in "vwd"})
+    days = compare.result_days(report)
+    right = day if day in days else (days[0] if days else None)
     return render(request, "reports/home.html", request.base | {
+        "days": days, "cmp_right": right, "cmp_left": next((d for d in days if right and d < right), None),
         "rows": rows, "build": build, "other": other, "day": day,
         "latest": _link(filters, "home", v=request.GET.get("v", ""), w=request.GET.get("w", "")),
         "choices": list(reversed(report.builds)), "scope": scope})
@@ -213,6 +216,31 @@ def tests(request, name):
         elif type_ and feature:
             context["grid"] = charts.grid(report, group, type_, feature)
     return render(request, "reports/tests.html", context)
+
+
+def _day_param(request, name):
+    try:
+        return date.fromisoformat(request.GET.get(name, ""))
+    except ValueError:
+        return None
+
+
+@page
+def compare_days(request):
+    """Two days side by side, each day's result table left and right: Compare › Days on the home page."""
+    report = request.report
+    available = compare.result_days(report)
+    if not available:
+        return render(request, "reports/days.html", request.base | {"empty": True})
+    group = request.GET.get("g", "")
+    if group and group not in report.groups:
+        raise Http404("Unknown run group")
+    right = _day_param(request, "d2") or available[0]
+    left = _day_param(request, "d1") or next((d for d in available if d < right), None)
+    data = compare.days(report, left, right, Group(group) if group else None)
+    return render(request, "reports/days.html", request.base | data | {
+        "left": left, "right": right, "group": group, "available": available,
+        "chart": {"sides": [{k: s[k] for k in ("counts", "rate", "p1")} for s in data["sides"]], "history": []}})
 
 
 @page
@@ -406,14 +434,34 @@ def _results_csv(rows):
     buffer = io.StringIO()
     writer = csv.writer(buffer, lineterminator="\n")
     writer.writerow(["result_id", "device", "model", "provider", "version", "start", "end", "seconds", "status",
-                     "script", "jenkins"])
+                     "verification", "reason", "script", "jenkins"])
     for r in rows:
         writer.writerow([exports._safe(v) for v in (
             r.id, r.device, r.model, r.provider, r.version, r.started, r.ended or "",
-            int(r.seconds) if r.seconds is not None else "", r.status, r.script, r.jenkins)])
+            int(r.seconds) if r.seconds is not None else "", r.status, r.triage.get("group", ""),
+            r.triage.get("reason", ""), r.script, r.jenkins)])
     response = HttpResponse(buffer.getvalue().encode("utf-8-sig"), content_type="text/csv")
     response["Content-Disposition"] = 'attachment; filename="witbe-results.csv"'
     return response
+
+
+@admin_required
+def triage_details(request):
+    """Everything witbe_triage says about the failed runs. Admins only, linked from Results and nowhere else."""
+    if (down := _db(request)) is not None:
+        return down
+    try:
+        days = max(1, min(int(request.GET.get("days", 14)), 90))
+    except ValueError:
+        days = 14
+    one = request.GET.get("result", "")
+    found = triage.runs(days, int(one) if one.isdecimal() else None)
+    counts, group = Counter(r["group"] for r in found), request.GET.get("group", "")
+    return render(request, "reports/triage.html", {
+        "runs": [r for r in found if not group or r["group"] == group], "total": len(found), "one": one,
+        "days": days, "day_choices": sorted({*DAYS, days}), "group": group, "checked": sum(r["checked"] for r in found),
+        "groups": [(g, counts[g]) for g in (*triage.GROUPS.values(), triage.UNCLEAR) if counts[g]],
+    })
 
 
 def result_logs(request, result_id):

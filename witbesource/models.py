@@ -61,6 +61,38 @@ class Result(WitbeBase):
         return f"#{self.id} {self.script}"
 
 
+class Triage(WitbeBase):
+    """Why a run failed, per failure: written by the triage project (witbe_triage), only read here. state: agreed or
+    proven (category says who), not_proven, also_failed (a further failure of a run that has its own row).
+    user_* is a person's check and wins over the model's answer."""
+
+    id = models.AutoField(primary_key=True)
+    result_id = models.IntegerField()
+    step_idx = models.IntegerField(default=-1)  # witbe_steps.step_idx, -1 = only an exception
+    failed_step = models.CharField(max_length=255, default="")
+    group_id = models.CharField(max_length=16, default="")  # the same id = the same kind of failure
+    image_path = models.CharField(max_length=1024, null=True)
+    state = models.CharField(max_length=16)
+    category = models.CharField(max_length=16, null=True)
+    subtype = models.CharField(max_length=32, null=True)
+    cause = models.TextField(null=True)
+    candidates = models.TextField(null=True)  # JSON, only for not_proven: [{label, for, against}]
+    missing = models.TextField(null=True)  # only for not_proven: the check that would decide
+    next_action = models.CharField(max_length=16, null=True)
+    votes = models.CharField(max_length=512, null=True)  # JSON: {"script/timing": 5}
+    same_as = models.IntegerField(null=True)  # an earlier result_id with the same failure
+    version = models.CharField(max_length=128, default="")  # prompt and model
+    created_at = models.DateTimeField()
+    user_category = models.CharField(max_length=16, null=True)
+    user_subtype = models.CharField(max_length=32, null=True)
+    user_comment = models.TextField(null=True)
+    checked_by = models.CharField(max_length=64, null=True)
+    checked_at = models.DateTimeField(null=True)
+
+    class Meta(WitbeBase.Meta):
+        db_table = "witbe_triage"
+
+
 class Step(WitbeBase):
     """Steps within one result. The only sub-script granularity available."""
 

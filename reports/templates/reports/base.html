@@ -10,8 +10,8 @@
 <body>
 <header><div class="bar"><b>QA Portal</b>
   <nav>
-    <a href="{% go 'home' %}" {% if request.resolver_match.app_name == 'reports' and request.resolver_match.url_name not in 'labels results logs' %}aria-current="page"{% endif %}>Report</a>
-    <a href="{% url 'reports:results' %}" {% if request.resolver_match.url_name in 'results logs' %}aria-current="page"{% endif %}>Results</a>
+    <a href="{% go 'home' %}" {% if request.resolver_match.app_name == 'reports' and request.resolver_match.url_name not in 'labels results logs triage' %}aria-current="page"{% endif %}>Report</a>
+    <a href="{% url 'reports:results' %}" {% if request.resolver_match.url_name in 'results logs triage' %}aria-current="page"{% endif %}>Results</a>
     {% if user.is_superuser %}<a href="{% url 'planner:suites' %}" {% if request.resolver_match.app_name == 'planner' or request.resolver_match.url_name == 'labels' %}aria-current="page"{% endif %}>Planner</a>{% endif %}
     {% if user.is_staff %}<a href="{% url 'admin:index' %}">Admin</a>{% endif %}
   </nav>
