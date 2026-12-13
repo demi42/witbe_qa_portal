@@ -51,6 +51,21 @@
     b.addEventListener("click", function () { var f = document.getElementById(b.dataset.fill); f.value = b.dataset.value; f.focus(); });
   });
 
+  // ticked scripts or tests: All / None, and how many tests the cycle gets
+  document.querySelectorAll("[data-pick]").forEach(function (box) {
+    var form = box.closest("form"), runs = form.querySelector("[data-runs]"), out = form.querySelector("[data-count]");
+    var boxes = Array.prototype.slice.call(box.querySelectorAll("input[type=checkbox]"));
+    function count() {
+      var n = boxes.filter(function (b) { return b.checked; }).length, each = runs ? Number(runs.value) || 1 : 1;
+      out.textContent = n + " of " + boxes.length + " ticked" + (each > 1 ? " × " + each + " = " + n * each + " runs" : "");
+    }
+    box.querySelectorAll("[data-all]").forEach(function (b) {
+      b.addEventListener("click", function () { boxes.forEach(function (x) { x.checked = !!b.dataset.all; }); count(); });
+    });
+    form.addEventListener("input", count);
+    count();
+  });
+
   // clicks elsewhere close the search list and an open ⋯ menu
   document.addEventListener("click", function (e) {
     if (drop && !e.target.closest(".pl-box,[data-filter]")) close();

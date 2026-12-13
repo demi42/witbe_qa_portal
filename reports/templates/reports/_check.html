@@ -1,0 +1,15 @@
+{% load reports_extras %}{% comment %}A person's check of a triage answer. r: one run of triage.runs(); on_run: the run's own page.{% endcomment %}
+<div class="ck" data-ai="{{ r.form.ai_group }}">
+{% if r.checked and on_run %}<p class="m">✓ Checked{% if r.t.checked_by %} by {{ r.t.checked_by }}{% endif %}{% if r.t.checked_at %} · {{ r.t.checked_at|date:"d M Y H:i" }}{% endif %}</p>{% endif %}
+{% if not r.checked and r.form.ai_group %}<form method="post" action="{% url 'reports:triage_check' %}" class="ck-yes">{% csrf_token %}<input type="hidden" name="id" value="{{ r.t.id }}"><input type="hidden" name="seen" value="{{ r.form.seen }}"><input type="hidden" name="next" value="{{ back }}">
+  <button class="btn pri sm" name="group" value="right">✓ Triage is right</button></form>{% endif %}
+<details {% if not r.checked and not r.form.ai_group %}open{% endif %}><summary class="btn sm">{% if r.checked %}Change the check{% elif r.form.ai_group %}No, correct it{% else %}What was it?{% endif %}</summary>
+{% if on_run and r.candidates %}<div class="ck-why"><b>Possible causes</b>{% for c in r.candidates %}<div class="tg-c"><b>{{ c.label }}</b>{% if c.pro %}<br><span class="up">For:</span> {{ c.pro }}{% endif %}{% if c.con %}<br><span class="dn">Against:</span> {{ c.con }}{% endif %}</div>{% endfor %}</div>{% endif %}
+{% if on_run and r.t.missing %}<div class="ck-why"><b>What would decide</b><br>{{ r.t.missing }}</div>{% endif %}
+<form method="post" action="{% url 'reports:triage_check' %}">{% csrf_token %}<input type="hidden" name="id" value="{{ r.t.id }}"><input type="hidden" name="seen" value="{{ r.form.seen }}"><input type="hidden" name="next" value="{{ back }}">
+  <fieldset><legend>What was it?</legend><div class="ck-o">{% for g in r.form.groups %}<label><input type="radio" name="group" value="{{ g.key }}" required {% if g.on %}checked{% endif %}><span>{{ g.name }}</span></label>{% endfor %}</div></fieldset>
+  {% for g in r.form.groups %}{% if g.causes %}<fieldset class="ck-c {{ g.key }}"><legend>Exact cause</legend><div class="ck-o"><label><input type="radio" name="cause_{{ g.key }}" value="" {% if g.unknown %}checked{% endif %}><span>I only know the group</span></label>{% for key, name, on in g.causes %}<label><input type="radio" name="cause_{{ g.key }}" value="{{ key }}" {% if on %}checked{% endif %}><span>{{ name }}</span></label>{% endfor %}</div></fieldset>{% endif %}{% endfor %}
+  <label class="ck-t"><span>Comment <small>{% if r.form.ai_group %}needed when the group is not triage's{% else %}needed: triage was not clear{% endif %}</small></span><textarea name="comment" rows="3" placeholder="Why? What did you see?" {% if not r.form.ai_group %}required{% endif %}>{{ r.t.user_comment|default:"" }}</textarea></label>
+  <div class="pl-foot"><button class="btn pri sm">Save</button><span class="m">Triage learns from it. A check can be changed, not deleted.</span></div>
+</form></details>
+</div>

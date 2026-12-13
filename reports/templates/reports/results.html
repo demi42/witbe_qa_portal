@@ -2,6 +2,7 @@
 {% load reports_extras %}
 {% block title %}Results — QA Portal{% endblock %}
 {% block content %}
+{% include "reports/_icons.html" %}
 <div class="crumb"><b>Results</b> <span class="m">every run in the Witbe DB, as it is</span>
   <span class="r">{% if user.is_superuser %}<a class="btn sm" href="{% url 'reports:triage' %}" title="Why runs failed, in detail (admins only)">Triage details</a>{% endif %}<a class="btn sm" href="{% here refresh=1 %}" title="Read the database again, not the copy of the last minute">Refresh</a><a class="btn sm" href="{% here format='csv' refresh='' %}">CSV</a></span></div>
 <form method="get" class="c rs-filters">
@@ -10,14 +11,21 @@
   <label><span>Sort</span><select name="sort" onchange="this.form.submit()"><option value="">Newest</option>{% for k, label in sorts.items %}<option value="{{ k }}" {% if k == sort %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
   <a class="lk" href="{% url 'reports:results' %}">Reset</a><noscript><button class="btn">Show</button></noscript>
 </form>
-<div class="rs-counts"><b>{{ rows|length }}</b> result{{ rows|length|pluralize }}{% for k, label, n in counts %}{% if n %} <span><i class="dot {{ k }}"></i>{{ n }} {{ label|lower }}</span>{% endif %}{% endfor %}</div>
-<div class="c"><div class="scroll tall"><table class="t l rs"><tr><th>Result</th><th>Device</th><th>Model</th><th>Provider</th><th>Version</th><th>Start</th><th>End</th><th>Status</th><th title="Why it failed">Verification</th><th>Script</th><th>Links</th></tr>
-{% for r in rows %}<tr><td><a href="{% url 'reports:logs' r.id %}" title="Steps and logs">{{ r.id }}</a></td>
-<td class="nw"><a class="sub" href="{% here device=r.device refresh='' %}" title="Only {{ r.device }}">{{ r.device }}</a></td><td class="nw">{{ r.model }}</td><td>{{ r.provider }}</td><td class="nw">{{ r.version }}</td>
-<td class="nw">{{ r.started|date:"d M H:i:s" }}</td><td class="nw">{% if r.ended %}{{ r.ended|date:"H:i:s" }} <span class="m">{{ r.seconds|duration }}</span>{% else %}<span class="m">running</span>{% endif %}</td>
-<td class="nw"><i class="mk {{ r.mark }}">{{ r.mark|mark }}</i> {{ r.status }}</td>
-<td class="vf-c">{% if r.triage %}{% if user.is_superuser %}<a class="tag vf {{ r.triage.group|slugify }}" href="{% url 'reports:triage' %}?result={{ r.id }}" title="{{ r.triage.note }}">{{ r.triage.group }}</a>{% else %}<span class="tag vf {{ r.triage.group|slugify }}" title="{{ r.triage.note }}">{{ r.triage.group }}</span>{% endif %}{% if r.triage.reason %} <span title="{{ r.triage.note }}">{{ r.triage.reason }}</span>{% endif %}{% elif r.mark in "FI" %}<span class="m" title="Not looked at yet">–</span>{% endif %}</td>
-<td class="wrap"><a class="sub" href="{% here script=r.script refresh='' %}" title="Only {{ r.script }}">{{ r.script|cut:"Scripts/" }}</a></td>
-<td class="nw"><span class="rs-links">{% for label, url in r.links %}<a href="{{ url }}" target="_blank" rel="noopener noreferrer">{{ label }}</a>{% endfor %}</span></td></tr>
-{% empty %}<tr><td colspan="11" class="m">No results{% if days == 1 %} in the last day{% else %} in the last {{ days }} days{% endif %} with these filters.</td></tr>{% endfor %}</table></div></div>
+<div class="rs-counts"><b>{{ rows|length }}</b> result{{ rows|length|pluralize }}{% for k, label, n in counts %}{% if n %} <span><i class="st {{ k }}">{% include "reports/_mark.html" with k=k %}</i>{{ n }} {{ label|lower }}</span>{% endif %}{% endfor %}</div>
+<div class="rr-list">
+{% for r in rows %}{% if not sort or sort == 'start' %}{% ifchanged r.started|date:"Y-m-d" %}<h2 class="rr-day">{{ r.started|date:"l, d M" }}</h2>{% endifchanged %}{% endif %}<details class="rr {{ r.mark }}">
+<summary>
+  <span class="st {{ r.mark }}">{% include "reports/_mark.html" with k=r.mark %}</span>
+  <span class="rr-t"><a href="{% url 'reports:logs' r.id %}" title="Steps and logs of {{ r.id }}">{{ r.name|cut:".py" }}</a><small>{{ r.folder }}</small></span>
+  <span class="rr-d" title="{{ r.model }}">{% icon r.kind %}<span>{{ r.device }}<small>{{ r.provider|default:r.model }}</small></span></span>
+  <span class="rr-w">{{ r.started|date:"H:i" }}<small>{% if sort and sort != 'start' %}{{ r.started|date:"d M" }} · {% endif %}{% if r.ended %}{{ r.seconds|duration }} min{% else %}running{% endif %}</small></span>
+  <span class="rr-v">{% if r.triage %}{% if user.is_superuser %}<a class="tag vf {{ r.triage.group|slugify }}" href="{% url 'reports:triage' %}?result={{ r.id }}" title="{{ r.triage.note }}">{% icon r.triage.group|slugify %}{{ r.triage.group }}</a>{% else %}<span class="tag vf {{ r.triage.group|slugify }}" title="{{ r.triage.note }}">{% icon r.triage.group|slugify %}{{ r.triage.group }}</span>{% endif %}{% if r.triage.reason %}<small title="{{ r.triage.note }}">{{ r.triage.reason }}</small>{% endif %}{% elif r.mark in "FI" %}<span class="m" title="Not looked at yet">–</span>{% endif %}</span>
+  <span class="chev">{% icon "chev" %}</span>
+</summary>
+<div class="rr-b">
+  <dl><div><dt>Result</dt><dd>{{ r.id }} · {{ r.status|default:"Running" }}</dd></div><div><dt>Device</dt><dd><a class="sub" href="{% here device=r.device refresh='' %}" title="Only {{ r.device }}">{{ r.device }}</a> · {{ r.model }}</dd></div>{% if r.provider %}<div><dt>Provider</dt><dd>{{ r.provider }}</dd></div>{% endif %}{% if r.version %}<div><dt>Version</dt><dd>{{ r.version }}</dd></div>{% endif %}<div><dt>Time</dt><dd>{{ r.started|date:"d M H:i:s" }}{% if r.ended %} – {{ r.ended|date:"H:i:s" }}{% endif %}</dd></div><div><dt>Script</dt><dd><a class="sub" href="{% here script=r.script refresh='' %}" title="Only {{ r.script }}">{{ r.script|cut:"Scripts/" }}</a></dd></div>{% if r.triage %}<div class="wide"><dt>Verification</dt><dd>{{ r.triage.note }}</dd></div>{% endif %}</dl>
+  <div class="lg-links"><a class="btn sm pri" href="{% url 'reports:logs' r.id %}">{% icon "steps" %} Steps and logs</a>{% for label, url in r.links %}<a class="btn sm" href="{{ url }}" target="_blank" rel="noopener noreferrer">{% icon label|lower %} {{ label }}</a>{% endfor %}</div>
+</div>
+</details>
+{% empty %}<div class="c m">No results{% if days == 1 %} in the last day{% else %} in the last {{ days }} days{% endif %} with these filters.</div>{% endfor %}</div>
 {% endblock %}

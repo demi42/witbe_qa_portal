@@ -14,6 +14,7 @@ from django.db import DatabaseError
 from django.http import Http404
 from django.shortcuts import redirect, render
 from django.urls import reverse
+from django.utils import timezone
 
 from planner import store
 from planner.models import Change
@@ -22,7 +23,7 @@ from reports import source
 from reports.report import Report
 from witbesource import models as src
 
-KNOWN_GROUPS = ["daily", "weekly", "watershed", "performance", "stress", "stability"]
+KNOWN_GROUPS = ["daily", "weekly", "watershed", "nfr", "stress", "stability"]
 PIN_SETTINGS = ["Never", "Standard", "Individual"]
 
 
@@ -61,6 +62,10 @@ def _back(request, **query):
 
 def _int(value):
     return int(value) if str(value or "").strip() else None
+
+
+def _ids(values):
+    return {int(v) for v in values}
 
 
 def _when(value):
@@ -212,6 +217,41 @@ def _row_state(row, finished):
     return {"passed": "P", "failed": "F"}.get(row.result_status.strip().lower(), "I")
 
 
+def _not_passed(cycle, rows):
+    """(row, state) of each test to run again: failed, incomplete, or never run in a cycle that is over.
+
+    A test that already got a newer copy counts once. Copies of a dataset row are attempts of one test, and the
+    last Passed or Failed one counts. Other scripts can be in a cycle several times on purpose, so there only a
+    row that was run again from here (the change log knows) is left out.
+    """
+    finished = cycle.cycle_status in ("Completed", "Closed")
+    over = finished or bool(cycle.deadline and cycle.deadline <= timezone.now())
+    again = {d.rsplit(" ", 1)[-1] for d in Change.objects.filter(
+        table="witbe_cycles_details", action="create", row_id__in=[r.id for r in rows],
+        details__startswith="rerun of row ").values_list("details", flat=True)}
+    found, cases = [], {}
+    for row in rows:
+        state = _row_state(row, finished)
+        if row.test_time_window:
+            cases.setdefault((row.script_name, row.pin_state, row.pin_age, row.pin_viewing_window_always,
+                              row.test_content_age, row.test_time_window), []).append((row, state))
+        elif (state in "FI" or state == "W" and over) and str(row.id) not in again:
+            found.append((row, state))
+    for attempts in cases.values():
+        if any(state == "R" or state == "W" and not over for _r, state in attempts):
+            continue  # it still gets its turn in this cycle
+        verdicts = [a for a in attempts if a[1] in "PF"]
+        last = (verdicts or [a for a in attempts if a[1] == "I"] or attempts)[-1]
+        if last[1] != "P":
+            found.append(last)
+    return sorted(found, key=lambda a: a[0].id)
+
+
+def _plan_window(cycle):
+    """The window of the plan that made the cycle: the queue starts its rows only inside it."""
+    plan = src.CyclePlan.objects.filter(id=cycle.plan_id).first() if cycle and cycle.plan_id else None
+    return plan.test_window if plan else ""
+
 
 @planner_page
 def cycles(request):
@@ -222,15 +262,23 @@ def cycles(request):
         if do == "create":
             start = None if p.get("when") == "now" else _when(p.get("start"))
             pk, count = store.create_cycle(user, _int(p["suite"]), p["name"], p["version"], start,
-                                           _when(p.get("deadline")), p.get("priority"))
+                                           _when(p.get("deadline")), p.get("priority"),
+                                           _ids(p.getlist("script")), _int(p.get("runs")) or 1)
             messages.success(request, f"Cycle created with {count} rows.")
+        elif do == "again":
+            start = None if p.get("when") == "now" else _when(p.get("start"))
+            pk, count = store.rerun_cycle(user, pk, _ids(p.getlist("row")), p["name"], p["version"], start,
+                                          _when(p.get("deadline")), p.get("priority"))
+            messages.success(request, f"Cycle created with {count} test{'' if count == 1 else 's'} to run again.")
         elif do == "update":
             store.set_cycle(user, pk, _when(p.get("deadline")), p.get("priority"),
                             {"pause": True, "resume": False}.get(p.get("state")))
             messages.success(request, "Saved.")
         elif do == "rerun":
             store.rerun_row(user, _int(p["row"]))
-            messages.success(request, "Queued again as a new row.")
+            window = _plan_window(src.CycleInfo.objects.filter(id=pk).first())
+            messages.success(request, "Queued again as a new row." + (
+                f" It starts only inside the plan's window, {window}." if window else ""))
         elif do == "delete":
             store.delete_cycle(user, pk)
             messages.success(request, "Cycle deleted.")
@@ -245,7 +293,10 @@ def cycles(request):
     if chosen is None and request.GET.get("id"):
         chosen = src.CycleInfo.objects.filter(id=_int(request.GET["id"])).first()
     new = request.GET.get("new") == "1" or bool(request.GET.get("suite"))
+    again = src.CycleInfo.objects.filter(id=_int(request.GET.get("again"))).first()
     suite_id = _int(request.GET.get("suite")) or (next(iter(suites_)) if suites_ else None)
+    if again:
+        new, chosen, suite_id = True, None, again.suite_info_id
     suite = suites_.get(suite_id) if new else None
     find = _find(request, "cycles", "cycle", [
         (c.id, c.cycle_name, f"{c.id} · {c.software_version} · {c.cycle_status}", c.cycle_status) for c in cycles_],
@@ -255,8 +306,18 @@ def cycles(request):
                     suite=suite, now=datetime.now().strftime("%Y-%m-%dT%H:%M"))
     if suite:
         context["versions"] = _versions(suite.witbe_model, suite.provider).most_common()
-        context["has_dataset"] = src.SuiteDetail.objects.filter(witbe_suites_info_id=suite.id).exclude(
-            dataset_name__isnull=True).exclude(dataset_name="").exists()
+        context["version"] = next(iter(v for v, _n in context["versions"]), "")
+        if again:
+            tests = _not_passed(again, list(src.CycleDetail.objects.filter(cycle_info_id=again.id).order_by("id")))
+            states = {"F": "failed", "I": "incomplete", "W": "never ran"}
+            context |= {"again": again, "tests": [(row, state, states[state]) for row, state in tests],
+                        "has_dataset": any(row.test_time_window for row, _s in tests),
+                        "rerun_name": f"{again.cycle_name or 'Cycle'} rerun"[:128]}
+            if again.software_version in dict(context["versions"]):
+                context["version"] = again.software_version
+        else:
+            context["scripts"] = list(src.SuiteDetail.objects.filter(witbe_suites_info_id=suite.id).order_by("id"))
+            context["has_dataset"] = any(d.dataset_name for d in context["scripts"])
     if chosen:
         rows = list(src.CycleDetail.objects.filter(cycle_info_id=chosen.id).order_by("id"))
         finished = chosen.cycle_status in ("Completed", "Closed")
@@ -264,7 +325,9 @@ def cycles(request):
         context |= {"rows": rows, "suite_of": suites_.get(chosen.suite_info_id),
                     "progress": [(k, label, counts[k], counts[k] / len(rows) * 100 if rows else 0)
                                  for k, label in ROW_STATES if counts[k]],
-                    "done": counts["P"] + counts["F"] + counts["I"], "ran": any(r.jenkins_url for r in rows)}
+                    "done": counts["P"] + counts["F"] + counts["I"], "ran": any(r.jenkins_url for r in rows),
+                    "not_passed": len(_not_passed(chosen, rows)), "plan_window": _plan_window(chosen),
+                    "sleeping": counts["W"] if chosen.cycle_status == "Closed" else 0}
     return render(request, "planner/cycles.html", context)
 
 

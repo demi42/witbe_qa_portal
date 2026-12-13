@@ -13,7 +13,7 @@
 </div>
 <details class="pl-opt" {% if chosen.provider or chosen.priority %}open{% endif %}><summary>More options</summary><div class="pl-form">
 <label><span>App / provider <i class="pl-i" title="Empty: any device of the model">i</i></span><input name="provider" maxlength="32" list="providers" value="{{ chosen.provider|default:'' }}" placeholder="any"></label>
-<label><span>Priority <i class="pl-i" title="1 to 10, 1 runs first. Empty: 5">i</i></span><input name="priority" type="number" min="1" max="10" value="{{ chosen.priority|default_if_none:'' }}" placeholder="5"></label>
+<label><span>Priority <i class="pl-i" title="1 to 10, 10 runs first. Empty: 5">i</i></span><input name="priority" type="number" min="1" max="10" value="{{ chosen.priority|default_if_none:'' }}" placeholder="5"></label>
 </div></details>
 <div class="pl-foot"><button class="btn pri">{{ chosen|yesno:'Save,Create suite' }}</button><a class="btn" href="?{% if chosen %}id={{ chosen.id }}{% endif %}">Cancel</a></div>
 </form>

@@ -11,9 +11,10 @@ from django.db import DatabaseError, transaction
 from django.http import Http404, HttpResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
-from django.utils.http import urlencode
+from django.utils.http import url_has_allowed_host_and_scheme, urlencode
 from django.views.decorators.http import require_POST
 
+from planner import store
 from portal import exports, mail
 from portal.roles import admin_required
 from reports import charts, compare, results, source, triage
@@ -464,15 +465,45 @@ def triage_details(request):
     })
 
 
+@require_POST
+@admin_required
+def triage_check(request):
+    """Save a person's check of a triage answer, then back to the page it came from."""
+    p = request.POST
+    try:
+        group = p.get("group", "")
+        store.check_triage(request.user.get_username(), int(p.get("id") or 0), p.get("seen", ""), group,
+                           p.get(f"cause_{group}", ""), p.get("comment"))
+        messages.success(request, "Saved. Triage uses this check within about 5 minutes.")
+    except store.Refused as exc:
+        messages.error(request, f"Not saved. {exc}")
+    except ValueError:
+        messages.error(request, "Not saved. Unknown triage answer.")
+    except DatabaseError as exc:
+        messages.error(request, f"Not saved. The database refused the change: {exc}")
+    results.forget()
+    back = p.get("next", "")
+    return redirect(back if url_has_allowed_host_and_scheme(back, None) else reverse("reports:triage"))
+
+
+def _check(request, row):
+    """The check form on a run's page: for admins, when triage has looked at the run."""
+    if not request.user.is_superuser or not row.triage:
+        return None
+    try:
+        return next(iter(triage.runs(0, row.id)), None)
+    except DatabaseError:
+        return None
+
+
 def result_logs(request, result_id):
     if (down := _db(request)) is not None:
         return down
     row = results.one(result_id)
     if row is None:
         raise Http404("Unknown result")
-    phases = results.phases(row)
     return render(request, "reports/logs.html", {
-        "row": row, "phases": phases, "failure": results.failure(phases) if row.mark != "P" else None,
+        "row": row, "phases": results.phases(row), "check": _check(request, row),
         # the report's page for it (history, attempts), when the report has it
         "in_report": any(r.result_id == result_id for r in source.load().runs),
     })

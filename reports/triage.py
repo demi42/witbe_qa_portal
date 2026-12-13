@@ -1,10 +1,11 @@
-"""Why runs failed: the triage project's table witbe_triage, only read here.
+"""Why runs failed: the triage project's table witbe_triage.
 
 Two places show it: the Verification column of Results (the group and the exact
 cause), and the admins' page /triage/ with everything a row holds (user,
 2026-12-13). One row per failure: a run has one row with an answer, further
 failures of the same run are also_failed and have none. A person's check
-(user_*) wins over the model's answer.
+(user_*) wins over the model's answer. Admins save that check from the run page
+or from /triage/ (planner.store.check_triage); triage learns from it.
 """
 
 from __future__ import annotations
@@ -24,11 +25,30 @@ UNCLEAR = "To verify"
 ALSO = "also_failed"
 ACTIONS = {"inform": "Inform", "fix_then_rerun": "Fix, then rerun", "rerun": "Rerun", "verify": "Verify"}
 PLATFORM = "witbe_platform"
+#: What a person can answer: group -> (its name on the form, the exact causes triage knows). Triage takes a saved
+#: check as it is, so nothing outside this list is ever saved. A Witbe problem is stored as environment/witbe_platform.
+CHECKS = {
+    "script": ("Script error", ("missing_step", "wrong_content", "search_coverage", "locator", "timing",
+                                "detection_limit", "code_error")),
+    "app": ("App bug", ("crash", "unexpected_screen", "slow")),
+    "environment": ("Environment problem", ("device", "capture", "network")),
+    "witbe": ("Witbe problem", ()),
+    "data": ("Content not available", ("no_event", "download_limit", "no_asset")),
+}
+
+
+def group_key(category, subtype) -> str:
+    """The key in CHECKS and GROUPS; empty when there is no answer."""
+    return "witbe" if subtype == PLATFORM else category or ""
+
+
+def seen(t) -> str:
+    """The model's answer as the form showed it, so a check can't confirm one that changed meanwhile."""
+    return f"{t.category or ''}/{t.subtype or ''}"
 
 
 def _group(category, subtype):
-    if subtype == PLATFORM:
-        category = "witbe"
+    category = group_key(category, subtype)
     return GROUPS.get(category, category.title()) if category else UNCLEAR
 
 
@@ -75,6 +95,18 @@ def _label(text):
     return " · ".join(x for x in (_group(category, subtype), _reason(subtype)) if x)
 
 
+def _form(t) -> dict:
+    """The check form of a row: the groups with their causes, and what is saved already."""
+    group, cause = group_key(t.user_category, t.user_subtype), t.user_subtype or ""
+    return {
+        "seen": seen(t), "ai_group": "" if t.state == "not_proven" else group_key(t.category, t.subtype),
+        "groups": [{"key": key, "name": name, "on": key == group,
+                    "causes": [(c, _reason(c), key == group and c == cause) for c in causes],
+                    "unknown": key != group or cause not in causes}
+                   for key, (name, causes) in CHECKS.items()],
+    }
+
+
 def runs(days: int, result_id: int | None = None) -> list[dict]:
     """The triaged runs of the last days, newest first, or one run; each with all its rows' details."""
     from reports.results import files_url  # results imports this module
@@ -97,14 +129,15 @@ def runs(days: int, result_id: int | None = None) -> list[dict]:
         if t is None:
             continue
         out.append({
-            "id": id_, "name": (r["script"] or "").rsplit("/", 1)[-1], "script": r["script"], "status": r["status"],
-            "mark": status_of(r["status"]), "device": r["device_name"], "model": r["model_name"],
+            "id": id_, "anchor": str(id_), "name": (r["script"] or "").rsplit("/", 1)[-1], "script": r["script"],
+            "status": r["status"], "mark": status_of(r["status"]), "device": r["device_name"], "model": r["model_name"],
             "started": r["start_time"], "t": t, "also": run["also"], **answer(t),
             "ai": "" if t.state == "not_proven" else _label(f"{t.category}/{t.subtype or ''}"),
             "action": ACTIONS.get(t.next_action, t.next_action),
             "votes": [(_label(k), n) for k, n in _json(t.votes, {}).items()],
             "candidates": [{"label": _label(c.get("label", "")), "pro": c.get("for", ""), "con": c.get("against", "")}
                            for c in _json(t.candidates, []) if isinstance(c, dict)],
+            "form": _form(t),
             "engine": (t.version or "").rsplit("/", 1)[-1],
         })
     return out

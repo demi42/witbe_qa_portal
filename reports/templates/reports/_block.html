@@ -1,12 +1,16 @@
-{% load reports_extras %}<details class="blk{% if b.failed %} bad{% elif b.failed_lines %} warn{% endif %}{% if not b.step %} loose{% endif %}" {% if b.failed or open and b.step is None %}open{% endif %}>
+{% load reports_extras %}{% if not b.step %}{% for p in b.pieces %}{% include "reports/_piece.html" %}{% endfor %}{% else %}<details class="blk{% if b.failed %} bad{% elif b.failed_lines %} warn{% endif %}" id="line-{{ b.step.idx }}" {% if b.failed %}open{% endif %}>
 <summary>
-  {% if b.step %}<i class="mk {% if b.failed %}F{% else %}P{% endif %}">{% if b.failed %}✕{% else %}✓{% endif %}</i>{% else %}<i class="mk W">·</i>{% endif %}
-  <span class="blk-t"><b>{{ b.title }}</b>{% if b.failed_lines %} <span class="tag warn">{{ b.failed_lines }} failed line{{ b.failed_lines|pluralize }}</span>{% endif %}{% if b.note %}<span class="blk-n">{{ b.note }}</span>{% endif %}</span>
+  <span class="st {% if b.failed %}F{% elif b.failed_lines %}I{% else %}P{% endif %}">{% if b.failed %}{% icon "bad" "failed" %}{% elif b.failed_lines %}{% icon "inc" "passed, with failed lines" %}{% else %}{% icon "ok" "passed" %}{% endif %}</span>
+  <span class="blk-t"><span><b>{{ b.title }}</b>{% if b.failed_lines %} <span class="tag warn">{{ b.failed_lines }} failed line{{ b.failed_lines|pluralize }}</span>{% endif %}</span>{% if b.failed %}{% if b.note %}<span class="blk-n">{{ b.note }}</span>{% endif %}{% else %}<span class="fxs">{% include "reports/_facts.html" with facts=b.step.facts|slice:":4" %}</span>{% endif %}</span>
+  <span class="kinds">{% include "reports/_kinds.html" with kinds=b.kinds %}</span>
   {% if b.picture %}<img class="blk-img" src="{{ b.picture.thumb }}" alt="" loading="lazy" onerror="this.hidden=true">{% endif %}
-  <span class="blk-s m">{{ b.end|date:"H:i:s" }}<br>{{ b.seconds|duration }}{% if b.pictures > 1 %} · {{ b.pictures }} shots{% endif %}</span>
+  <span class="blk-s m" title="Ended {{ b.end|date:'H:i:s' }}"><b>{{ b.seconds|duration }}</b><br>{{ b.end|date:"H:i:s" }}</span>
+  <span class="chev">{% icon "chev" %}</span>
 </summary>
 <div class="blk-b">
-{% for c in b.children %}{% include "reports/_block.html" with b=c open=False %}{% endfor %}
-{% for s in b.rows %}{% include "reports/_step.html" %}{% endfor %}
+{% if b.strip %}<div class="strip" aria-label="Every part of this step">{% for p in b.strip %}<a href="#line-{{ p.head.idx }}" data-go="{{ p.head.idx }}" class="{% if p.failed %}F{% elif p.warn %}I{% else %}P{% endif %}" title="{{ p.head.name }}{% if p.failed %}: failed{% endif %}"></a>{% endfor %}</div>{% endif %}
+{% for c in b.children %}{% include "reports/_block.html" with b=c %}{% endfor %}
+{% for p in b.pieces %}{% include "reports/_piece.html" %}{% endfor %}
+{% with s=b.step %}<div class="blk-e"><div class="fxs">{% include "reports/_facts.html" with facts=s.facts %}</div><span class="r">{% include "reports/_shot.html" %}{% include "reports/_clip.html" %}</span>{% if s.comment %}<details class="ln-c"><summary>Raw data</summary><pre>{{ s.pretty }}</pre></details>{% endif %}</div>{% endwith %}
 </div>
-</details>
+</details>{% endif %}

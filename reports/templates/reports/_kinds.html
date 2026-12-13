@@ -1,0 +1,1 @@
+{% load reports_extras %}{% for type, n in kinds %}<span title="{{ n }} {{ type|line_name }}{{ n|pluralize }}">{% icon type|line_icon %}{{ n }}</span>{% endfor %}

@@ -1,0 +1,12 @@
+{% load reports_extras %}{% with s=p.head %}<{% if p.opens %}details{% else %}div{% endif %} class="pc{% if p.failed %} bad{% elif p.warn %} warn{% endif %}"{% if s %} id="line-{{ s.idx }}"{% elif forloop.first and forloop.last %} open{% endif %}>
+<{% if p.opens %}summary{% else %}div{% endif %} class="pc-h">
+  {% if not s %}<span class="st W">{% icon "step" %}</span>{% elif p.failed %}<span class="st F">{% icon "bad" "failed" %}</span>{% elif s.shot %}<span class="st W">{% icon "camera" "screenshot" %}</span>{% elif p.warn %}<span class="st I">{% icon "inc" "passed, with a failed line" %}</span>{% else %}<span class="st P">{% icon "ok" "passed" %}</span>{% endif %}
+  <span class="pc-t"><b>{% if s %}{{ s.name }}{% else %}Debug lines{% endif %}</b>{% if s.failed and s.data %} <span class="pc-n">{{ s.summary }}</span>{% elif s.said %} <span class="pc-n">{{ s.said|truncatechars:160 }}</span>{% endif %}{% if s.facts and not s.data %}<span class="fxs">{% include "reports/_facts.html" with facts=s.facts %}</span>{% endif %}</span>
+  <span class="kinds">{% include "reports/_kinds.html" with kinds=p.kinds %}</span>
+  {% if p.picture %}{% include "reports/_shot.html" with s=p.picture %}{% endif %}
+  {% if s %}<span class="ln-a m">{% include "reports/_clip.html" %}{{ s.time|date:"H:i:s" }}</span>{% endif %}
+  <span class="chev">{% if p.opens %}{% icon "chev" %}{% endif %}</span>
+</{% if p.opens %}summary{% else %}div{% endif %}>
+{% if p.opens %}<div class="pc-b">{% for s in p.lines %}{% include "reports/_step.html" %}{% endfor %}
+{% if s.data %}<div class="fxs">{% include "reports/_facts.html" with facts=s.facts %}</div>{% endif %}{% if s.data or s.long %}<details class="ln-c"{% if not s.data %} open{% endif %}><summary>{% if s.data %}Raw data{% else %}Full text{% endif %}</summary><pre>{{ s.pretty }}</pre></details>{% endif %}</div>{% endif %}
+</{% if p.opens %}details{% else %}div{% endif %}>{% endwith %}

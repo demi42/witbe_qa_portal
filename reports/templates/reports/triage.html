@@ -1,5 +1,5 @@
 {% extends "reports/base.html" %}
-{% load reports_extras %}
+{% load static reports_extras %}
 {% block title %}Triage — QA Portal{% endblock %}
 {% block content %}
 <div class="crumb"><a href="{% url 'reports:results' %}">Results</a> › {% if one %}<a href="{% url 'reports:triage' %}">Triage</a> › <b>{{ one }}</b>{% else %}<b>Triage</b> <span class="m">why runs failed, only for admins</span>
@@ -17,6 +17,7 @@
       {% if r.votes %}<dt>Votes</dt><dd>{% for label, n in r.votes %}{{ n }} × {{ label }}{% if not forloop.last %}, {% endif %}{% endfor %}</dd>{% endif %}
       {% if r.candidates %}<dt>Possible causes</dt><dd>{% for c in r.candidates %}<div class="tg-c"><b>{{ c.label }}</b>{% if c.pro %}<br><span class="up">For:</span> {{ c.pro }}{% endif %}{% if c.con %}<br><span class="dn">Against:</span> {{ c.con }}{% endif %}</div>{% endfor %}</dd>{% endif %}
       {% if r.t.missing %}<dt>What would decide</dt><dd>{{ r.t.missing }}</dd>{% endif %}
+      <dt>{% if r.checked %}Your check{% else %}Is it right?{% endif %}</dt><dd>{% with back=request.get_full_path|add:"#r-" %}{% include "reports/_check.html" with back=back|add:r.anchor %}{% endwith %}</dd>
       {% if r.action %}<dt>Next action</dt><dd>{{ r.action }}</dd>{% endif %}
       {% if r.also %}<dt>Also failed</dt><dd>{% for a in r.also %}<div class="tg-c"><b><a href="{% url 'reports:logs' r.id %}#line-{{ a.step_idx }}">{{ a.failed_step }}</a></b>{% if a.image %} · <a href="{{ a.image }}" target="_blank" rel="noopener noreferrer">Picture</a>{% endif %}<br>{{ a.cause|default:"" }}</div>{% endfor %}</dd>{% endif %}
       <dt>Run</dt><dd><a href="{% url 'reports:logs' r.id %}{% if r.t.step_idx >= 0 %}#line-{{ r.t.step_idx }}{% endif %}">Steps and logs of {{ r.id }}</a> · {{ r.status }} · {{ r.device }} · {{ r.model }}<br><span class="m">{{ r.script }}</span></dd>
@@ -26,4 +27,5 @@
     {% if r.t.image %}<a class="tg-img" href="{{ r.t.image }}" target="_blank" rel="noopener noreferrer"><img src="{{ r.t.image }}" alt="Screen at the failure" loading="lazy" onerror="this.hidden=true"></a>{% endif %}
   </div>
 </details>{% empty %}<div class="c m">{% if one %}Run {{ one }} has no triage answer yet.{% else %}No triaged run in the last {{ days }} days{% if group %} in {{ group }}{% endif %}.{% endif %}</div>{% endfor %}
+<script src="{% static 'reports/check.js' %}"></script>
 {% endblock %}

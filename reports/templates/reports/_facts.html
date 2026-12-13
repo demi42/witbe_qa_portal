@@ -1,0 +1,1 @@
+{% load reports_extras %}{% for label, value in facts %}<span class="fx{% if value is False %} off{% endif %}">{% if value is True %}{% icon "ok" "yes" %}{{ label }}{% elif value is False %}{% icon "no" "no" %}{{ label }}{% else %}<small>{{ label }}</small> {{ value }}{% endif %}</span>{% endfor %}

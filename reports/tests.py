@@ -21,9 +21,10 @@ from django.test import Client, SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
+from planner.models import Change
 from portal import exports
 from portal.models import ReportSubscription
-from reports import compare, results, source
+from reports import compare, results, source, triage
 from reports.models import Group, ScheduleLabel, ScriptLabel, ScriptMove
 from reports.report import DAY_STARTS, Outcome, Report, Tally, tone, version_key
 from witbesource import models as src
@@ -454,7 +455,7 @@ class Pages(Base):
         self.assertEqual((test[1].failed, test[1].note, phases[1].failed, phases[0].failed),
                          (True, "no asset", True, False))
         self.assertEqual([c.title for c in phases[2].blocks[0].children], ["Close app"])  # cleanup ran it
-        self.assertEqual(logs.context["failure"]["step"].name, "Search content")
+        self.assertContains(logs, "Not looked at yet")
         self.assertEqual(test[0].step.offset, 30 * 6 - 20)
         self.assertContains(logs, "http://172.20.117.10:9000/mycloud/root/witbe_automation/20261204/vod_1/thumbs/6.png")
         self.assertContains(logs, "/mycloud/root/witbe_automation/20261204/vod_1/u-1.mp4#t=160")
@@ -489,6 +490,11 @@ class Pages(Base):
         self.assertContains(page, ">To verify</a>")
         self.assertIn(b"To verify", self.client.get("/results/?format=csv").content)
 
+        # the run's own page says it too
+        run = self.client.get(f"/results/{first}/")
+        self.assertContains(run, "AI answer, not checked: Too early.")
+        self.assertContains(run, f'href="/triage/?result={first}"')
+
         # the details page: admins only, linked from Results for them only
         details = self.client.get("/triage/")
         unclear = list(expected)[3]
@@ -503,6 +509,82 @@ class Pages(Base):
         self.assertRedirects(anonymous.get("/triage/"), "/login/?next=/triage/")
         with mock.patch.object(src.Triage.objects, "filter", side_effect=DatabaseError("denied")):
             self.assertEqual(self.client.get("/results/?refresh=1").status_code, 200)
+
+    def triaged(self, **kw):
+        run = self.result(status="Failed")
+        return run.id, self.add(src.Triage, result_id=run.id, created_at=self.now, **kw).id
+
+    def check(self, run, pk, client=None, **kw):
+        t = src.Triage.objects.get(id=pk)
+        post = {"id": pk, "seen": triage.seen(t), "next": f"/results/{run}/"} | kw
+        response = (client or self.client).post("/triage/check/", post, follow=True)
+        t = src.Triage.objects.get(id=pk)
+        return response, (t.user_category, t.user_subtype, t.user_comment)
+
+    def test_a_person_checks_a_triage_answer(self):
+        run, pk = self.triaged(state="agreed", category="script", subtype="timing", cause="Too early.")
+        page = self.client.get(f"/results/{run}/")
+        self.assertContains(page, "Triage is right")
+        self.client.get("/results/?days=1")  # now cached
+
+        response, saved = self.check(run, pk, group="right")
+        self.assertRedirects(response, f"/results/{run}/")
+        self.assertEqual(saved, ("script", "timing", None))
+        t = src.Triage.objects.get(id=pk)
+        self.assertEqual((t.checked_by, t.category, t.cause), ("admin@example.com", "script", "Too early."))
+        self.assertIsNotNone(t.checked_at)
+        self.assertContains(response, "Change the check")
+        self.assertNotContains(response, "Triage is right")
+        row = next(r for r in self.client.get("/results/?days=1").context["rows"] if r.id == run)
+        self.assertTrue(row.triage["checked"])  # the list doesn't wait for its cache
+
+        # and again: the new check replaces the old one, the change log keeps it
+        response, saved = self.check(run, pk, group="witbe", comment=" Lost session ")
+        self.assertEqual(saved, ("environment", "witbe_platform", "Lost session"))
+        self.assertContains(response, "Lost session</textarea>")
+        self.assertIn("was script/timing", Change.objects.filter(table="witbe_triage").first().details)
+        self.assertContains(self.client.get(f"/triage/?result={run}"), "Change the check")
+
+    def test_a_check_is_one_triage_knows(self):
+        run, pk = self.triaged(state="agreed", category="script", subtype="timing")
+        unclear_run, unclear = self.triaged(state="not_proven", missing="Look at the log.",
+                                            candidates='[{"label": "app/crash", "for": "It closed."}]')
+        also_run, also = self.triaged(state="also_failed")
+        for text in ("Look at the log.", "It closed.", "needed: triage was not clear"):
+            self.assertContains(self.client.get(f"/results/{unclear_run}/"), text)
+        refused = [
+            (run, pk, {"group": "Script"}), (run, pk, {"group": ""}), (run, pk, {"group": "witbe_platform"}),
+            (run, pk, {"group": "script", "cause_script": "timming"}),
+            (run, pk, {"group": "script", "cause_script": "crash"}),  # an app cause
+            (run, pk, {"group": "environment", "cause_environment": "witbe_platform", "comment": "x"}),
+            (run, pk, {"group": "app", "comment": "  "}),  # another group needs the reason
+            (run, pk, {"group": "right", "seen": "app/crash"}),  # triage changed its answer meanwhile
+            (unclear_run, unclear, {"group": "right"}), (unclear_run, unclear, {"group": "app"}),
+            (also_run, also, {"group": "app", "comment": "x"}),
+        ]
+        for run_, pk_, post in refused:
+            with self.subTest(post=post):
+                response, saved = self.check(run_, pk_, **post)
+                self.assertContains(response, "Not saved.")
+                self.assertEqual(saved, (None, None, None))
+        self.assertFalse(src.Triage.objects.filter(checked_at__isnull=False).exists())
+        self.assertEqual(self.check(run, pk, group="script")[1], ("script", None, None))  # only the group is known
+        self.assertEqual(self.check(unclear_run, unclear, group="data", cause_data="no_event", comment="Not on")[1],
+                         ("data", "no_event", "Not on"))
+
+    def test_only_admins_check_triage_answers(self):
+        run, pk = self.triaged(state="agreed", category="script", subtype="timing")
+        anonymous, viewer = Client(), Client()
+        self.sign_in("viewer", viewer)
+        self.assertContains(anonymous.get(f"/results/{run}/"), f"/login/?next=/results/{run}/")
+        self.assertNotContains(viewer.get(f"/results/{run}/"), "/triage/check/")
+        for client, status in ((anonymous, 302), (viewer, 403)):
+            post = {"id": pk, "seen": "script/timing", "group": "right"}
+            self.assertEqual(client.post("/triage/check/", post).status_code, status)
+        self.assertIsNone(src.Triage.objects.get(id=pk).checked_at)
+        self.assertEqual(self.client.get("/triage/check/").status_code, 405)
+        response, _ = self.check(run, pk, group="right", next="https://evil.example/")
+        self.assertRedirects(response, "/triage/")
 
     def test_home_has_a_tab_per_group_release_and_type(self):
         response = self.client.get("/")
@@ -801,3 +883,37 @@ class Small(SimpleTestCase):
         self.assertEqual(([c.title for c in search.children], [r.name for r in search.children[0].rows]),
                          (["Check A/V"], ["Play", "Check A/V"]))
         self.assertEqual([r.name for r in found[1].blocks[0].children[0].rows], ["Recover 1/8", "Close app"])
+
+    def test_a_step_is_split_into_its_pieces(self):
+        t0 = datetime(2026, 12, 12, 5, 30, tzinfo=timezone.get_current_timezone())
+
+        def row(idx, name, status="Passed", type_="step", level="INFO", comment="", **data):
+            if data:
+                data = {"platform_variant": name, **data}
+            return results.Step(idx=idx, time=t0 + timedelta(seconds=idx), level=level, type=type_, name=name,
+                                status=status, comment=comment, image="", thumb="",
+                                variant=data.get("platform_variant", ""), data=data)
+
+        rows = [row(1, "SetupMobileDevice", block="1"),
+                row(2, "Guide: channel 1", type_="screenshot"),
+                row(3, "Channel 1", comment="One HD | now: News | audio=True video=False (source: usb)"),
+                row(4, "ocr", "Failed", "ocr", "DEBUG"), row(5, "Retry: video check", "Failed"),
+                row(6, "Channel 2", "Failed"), row(7, "Channel 2", "Failed", "screenshot"),
+                row(8, "ocr", "Failed", "ocr", "DEBUG"),
+                row(9, "CheckChannels", "Failed", block="2", total=2),
+                row(10, "Screen at failure: Test body", "Failed", "screenshot"),
+                row(11, "CloseApp", block="11.11"), row(12, "DefaultCleanup", block="11")]
+        with mock.patch.object(results, "_rows", return_value=rows):
+            found = results.phases(results.Row(1, "", "", "", "Failed", t0, t0))
+        # the screen at the failure belongs to the test; the block id says cleanup closed the app
+        self.assertEqual([(p.name, [b.title for b in p.blocks]) for p in found], [
+            ("Setup", ["SetupMobileDevice"]), ("Test", ["CheckChannels", "Screen at failure: Test body"]),
+            ("Cleanup", ["DefaultCleanup"])])
+        self.assertEqual([c.title for c in found[2].blocks[0].children], ["CloseApp"])
+        sweep = found[1].blocks[0]
+        self.assertEqual([(p.head and p.head.name, [r.idx for r in p.lines], p.failed) for p in sweep.pieces],
+                         [("Channel 1", [2], False), ("Channel 2", [4, 5, 7], True), (None, [8], False)])
+        self.assertEqual(sweep.failed_lines, 3)  # the text checks that found nothing are no failures
+        self.assertEqual((rows[2].said, rows[2].facts),
+                         ("One HD · now: News", [("audio", True), ("video", False)]))
+        self.assertEqual(rows[8].facts, [("total", "2")])

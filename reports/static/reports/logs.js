@@ -1,48 +1,53 @@
-// Steps page: search, "only failures", debug lines, open/close all, and a picture viewer.
+// Steps page: search, "only failures", open/close all, and a picture viewer.
 (function () {
   var root = document.getElementById("lg");
   if (!root) return;
-  var q = document.getElementById("lg-q"), onlyFail = document.getElementById("lg-fail"),
-      debug = document.getElementById("lg-debug"), hits = document.getElementById("lg-hits");
-  var blocks = Array.prototype.slice.call(root.querySelectorAll("details.blk"));
+  var q = document.getElementById("lg-q"), onlyFail = document.getElementById("lg-fail"), hits = document.getElementById("lg-hits");
+  var folds = Array.prototype.slice.call(root.querySelectorAll("details.ph, details.blk, details.pc"));
+  var pieces = Array.prototype.slice.call(root.querySelectorAll(".pc"));
+  var was = null;  // what was open before the search
 
-  function lines(block) {  // its own lines, not those of the steps inside it
-    return Array.prototype.filter.call(block.querySelectorAll(".ln"), function (l) {
-      return l.closest("details.blk") === block;
-    });
-  }
+  function has(el, text) { return el.textContent.toLowerCase().indexOf(text) >= 0; }
 
   function apply() {
-    var text = q.value.trim().toLowerCase(), failOnly = onlyFail.checked, found = 0;
-    root.classList.toggle("show-debug", debug.checked);
-    // innermost first, so a step knows whether a step inside it still shows
-    blocks.slice().reverse().forEach(function (b) {
-      var any = false;
-      lines(b).forEach(function (l) {
-        var match = !text || l.textContent.toLowerCase().indexOf(text) >= 0;
-        var show = match && (!failOnly || l.classList.contains("bad"));
-        l.classList.toggle("hit", !!text && match);
-        l.hidden = !show;
-        if (show && (debug.checked || !l.classList.contains("dbg"))) any = true;
-        if (show && text) found++;
-      });
-      var inner = Array.prototype.some.call(b.querySelectorAll("details.blk"), function (c) { return !c.hidden; });
-      var title = b.querySelector("summary").textContent.toLowerCase();
-      var keep = !text && !failOnly ? true : any || inner || (!!text && title.indexOf(text) >= 0 && !failOnly);
-      b.hidden = !keep;
-      if ((text || failOnly) && keep) b.open = true;
+    var text = q.value.trim().toLowerCase(), failOnly = onlyFail.checked, on = !!text || failOnly, found = 0;
+    if (on && !was) was = folds.map(function (d) { return d.open; });
+    pieces.forEach(function (p) {
+      var match = !text || has(p, text), bad = p.matches(".bad, .warn");
+      p.hidden = !match || (failOnly && !bad);
+      p.classList.toggle("hit", !!text && match);
+      if (text && !p.hidden) {
+        found++;
+        // the words are inside: open it
+        if (p.open !== undefined) p.open = !has(p.querySelector(".pc-h"), text);
+      }
     });
-    root.querySelectorAll("section.ph").forEach(function (p) {
-      p.hidden = !p.querySelector("details.blk:not([hidden])");
+    // innermost first, so a step knows whether something inside it still shows
+    folds.slice().reverse().forEach(function (d) {
+      if (d.classList.contains("pc")) return;
+      var inner = !!d.querySelector(".pc:not([hidden]), .blk:not([hidden])");
+      var self = d.classList.contains("blk") && (!text || has(d.querySelector("summary"), text)) &&
+                 (!failOnly || d.matches(".bad, .warn"));
+      d.hidden = on && !inner && !self;
+      if (on && inner) d.open = true;
     });
-    hits.textContent = text ? found + " line" + (found === 1 ? "" : "s") : "";
+    if (!on && was) {
+      folds.forEach(function (d, i) { d.open = was[i]; });
+      was = null;
+    }
+    hits.textContent = text ? found + " found" : "";
   }
-  [q, onlyFail, debug].forEach(function (el) { el.addEventListener("input", apply); });
+  [q, onlyFail].forEach(function (el) { el.addEventListener("input", apply); });
 
+  // Open all: the steps, not every piece in them. Close all: everything but the parts of the run.
   document.querySelectorAll("[data-all]").forEach(function (btn) {
     btn.addEventListener("click", function () {
-      blocks.forEach(function (b) { b.open = btn.dataset.all === "open"; });
+      var open = btn.dataset.all === "open";
+      folds.forEach(function (d) { if (!open || !d.classList.contains("pc")) d.open = open || d.classList.contains("ph"); });
     });
+  });
+  document.querySelectorAll("[data-ph]").forEach(function (a) {
+    a.addEventListener("click", function () { document.getElementById(a.dataset.ph).open = true; });
   });
 
   // a link to a line opens the steps around it
@@ -61,10 +66,15 @@
 
   // picture viewer: every screenshot of the run in order, arrows to step through
   var lb = document.getElementById("lb"), img = lb.querySelector("img"), cap = lb.querySelector("figcaption"), at = 0;
-  function shots() { return Array.prototype.slice.call(document.querySelectorAll("a.shot-a")); }
+  function shots() {  // a picture can stand on a piece and again inside it
+    var seen = {};
+    return Array.prototype.filter.call(document.querySelectorAll("a.shot-a"), function (a) {
+      return seen[a.href] ? false : (seen[a.href] = true);
+    });
+  }
   function show(a) {
     var all = shots();
-    at = all.indexOf(a);
+    at = all.findIndex(function (x) { return x.href === a.href; });
     img.src = a.href;
     cap.textContent = a.dataset.cap + "  (" + (at + 1) + "/" + all.length + ")";
     lb.hidden = false;

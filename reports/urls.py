@@ -18,5 +18,6 @@ urlpatterns = [
     path("labels/", views.labels, name="labels"),
     path("results/", views.results_list, name="results"),
     path("triage/", views.triage_details, name="triage"),
+    path("triage/check/", views.triage_check, name="triage_check"),
     path("results/<int:result_id>/", views.result_logs, name="logs"),
 ]

@@ -62,9 +62,10 @@ class Result(WitbeBase):
 
 
 class Triage(WitbeBase):
-    """Why a run failed, per failure: written by the triage project (witbe_triage), only read here. state: agreed or
+    """Why a run failed, per failure: written by the triage project (witbe_triage). state: agreed or
     proven (category says who), not_proven, also_failed (a further failure of a run that has its own row).
-    user_* is a person's check and wins over the model's answer."""
+    user_* and checked_* are a person's check, saved by planner.store.check_triage; it wins over the model's answer.
+    Not mapped: rules_text and case_text, what the model got (about 26,000 characters a row)."""
 
     id = models.AutoField(primary_key=True)
     result_id = models.IntegerField()

@@ -1,0 +1,1 @@
+{% if s.thumb %}<a class="shot-a" href="{{ s.image|default:s.thumb }}" data-cap="{{ s.name }} · {{ s.time|date:'H:i:s' }}" target="_blank" rel="noopener noreferrer"><img src="{{ s.thumb }}" alt="Screen at {{ s.time|date:'H:i:s' }}" loading="lazy" onerror="this.hidden=true"></a>{% endif %}

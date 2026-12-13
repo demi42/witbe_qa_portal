@@ -2,43 +2,44 @@
 {% load static reports_extras %}
 {% block title %}{{ row.id }} {{ row.name }} — QA Portal{% endblock %}
 {% block content %}
+{% include "reports/_icons.html" %}
 <div class="crumb"><a href="{% url 'reports:results' %}">Results</a> › <b>{{ row.id }}</b>
   {% if in_report %}<span class="r"><a class="btn sm" href="{% url 'reports:run' row.id %}">History in the report</a></span>{% endif %}</div>
 
 <section class="c lg-hero st-{{ row.mark }}">
-  <div class="lg-title"><span class="pill {{ row.mark }}">{{ row.mark|mark }} {{ row.status|default:"Running" }}</span><h1>{{ row.name }}</h1></div>
+  <div class="lg-title"><span class="pill {{ row.mark }}">{% if row.mark == 'P' %}{% icon "ok" %}{% elif row.mark == 'F' %}{% icon "bad" %}{% elif row.mark == 'I' %}{% icon "inc" %}{% else %}{% icon "wait" %}{% endif %} {{ row.status|default:"Running" }}</span><h1>{{ row.name }}</h1></div>
   <div class="m lg-path">{{ row.script }}</div>
-  <div class="lg-meta"><span class="tag">{{ row.device }}</span><span class="tag">{{ row.model }}</span>{% if row.provider %}<span class="tag">{{ row.provider }}</span>{% endif %}{% if row.version %}<span class="tag">version {{ row.version }}</span>{% endif %}
+  <div class="lg-meta"><span class="tag">{% icon row.kind %} {{ row.device }}</span><span class="tag">{{ row.model }}</span>{% if row.provider %}<span class="tag">{{ row.provider }}</span>{% endif %}{% if row.version %}<span class="tag">version {{ row.version }}</span>{% endif %}
     <span class="m">{{ row.started|date:"D d M Y, H:i:s" }}{% if row.ended %} – {{ row.ended|date:"H:i:s" }} · {{ row.seconds|duration }}{% else %} · still running{% endif %}</span></div>
-  {% if phases %}<div class="lg-bar" aria-label="Time per part">{% for p in phases %}{% if p.seconds %}<a href="#ph-{{ p.name|lower }}" class="{% if p.failed %}F{% else %}P{% endif %}" style="flex-grow:{{ p.seconds|floatformat:0 }}" title="{{ p.name }}: {{ p.seconds|duration }}"><span>{{ p.name }}</span></a>{% endif %}{% endfor %}</div>{% endif %}
-  <div class="lg-links">{% for label, url in row.links %}<a class="btn sm" href="{{ url }}" target="_blank" rel="noopener noreferrer">{{ label }}</a>{% endfor %}</div>
+  {% if phases %}<div class="lg-bar" aria-label="Time per part">{% for p in phases %}{% if p.seconds %}<a href="#ph-{{ p.name|lower }}" data-ph="ph-{{ p.name|lower }}" class="{% if p.failed %}F{% else %}P{% endif %}" style="flex-grow:{{ p.seconds|floatformat:0 }}" title="{{ p.name }}: {{ p.seconds|duration }}">{% icon p.name|lower %}<span>{{ p.name }}</span></a>{% endif %}{% endfor %}</div>{% endif %}
+  <div class="lg-links">{% for label, url in row.links %}<a class="btn sm" href="{{ url }}" target="_blank" rel="noopener noreferrer">{% icon label|lower %} {{ label }}</a>{% endfor %}</div>
 </section>
 
-{% if failure %}<section class="c lg-fail">
-  <b>{% if failure.step %}Went wrong at <a href="#line-{{ failure.step.idx }}" data-go="{{ failure.step.idx }}">{{ failure.step.name }}</a> <span class="m">{{ failure.step.time|date:"H:i:s" }}</span>{% else %}The test crashed{% endif %}</b>
-  {% if failure.step.summary %}<div class="lg-why">{{ failure.step.summary }}</div>{% endif %}
-  {% if failure.exception %}<div class="lg-why mono">{{ failure.exception }}</div>{% endif %}
-</section>{% endif %}
+{% if row.triage %}<section class="c lg-why">
+  <div><span class="m">Verification</span> <span class="tag vf {{ row.triage.group|slugify }}">{% icon row.triage.group|slugify %}{{ row.triage.group }}</span>{% if row.triage.reason %} <b>{{ row.triage.reason }}</b>{% endif %}
+    {% if user.is_superuser %}<a class="btn sm r" href="{% url 'reports:triage' %}?result={{ row.id }}">Triage details</a>{% endif %}</div>
+  <p>{{ row.triage.note }}</p>
+  {% if check %}{% include "reports/_check.html" with r=check on_run=True back=request.get_full_path %}{% elif not user.is_authenticated %}<p class="m"><a href="{% url 'portal:login' %}?next={{ request.get_full_path|urlencode }}">Sign in</a> as an admin to check this answer.</p>{% endif %}
+</section>{% elif row.mark in "FI" %}<section class="c lg-why"><div><span class="m">Verification</span> Not looked at yet</div></section>{% endif %}
 
 {% if phases %}
 <div class="lg-tools" id="tools">
   <input type="search" id="lg-q" placeholder="Search steps and comments" aria-label="Search steps and comments">
   <label><input type="checkbox" id="lg-fail"> Only failures</label>
-  <label><input type="checkbox" id="lg-debug"> Debug lines</label>
   <span class="r"><button type="button" class="lk" data-all="open">Open all</button> · <button type="button" class="lk" data-all="close">Close all</button></span>
   <span class="m" id="lg-hits" aria-live="polite"></span>
 </div>
 <div id="lg">
 {% for p in phases %}
-<section class="ph{% if p.failed %} bad{% endif %}" id="ph-{{ p.name|lower }}">
-  <h2><i class="mk {% if p.failed %}F{% else %}P{% endif %}">{% if p.failed %}✕{% else %}✓{% endif %}</i> {{ p.name }}
-    <span class="m">{% if p.steps %}{{ p.steps }} step{{ p.steps|pluralize }} · {% endif %}{{ p.seconds|duration }}</span></h2>
-  {% for b in p.blocks %}{% include "reports/_block.html" with b=b open=p.open %}{% endfor %}
-</section>
+<details class="ph{% if p.failed %} bad{% endif %}" id="ph-{{ p.name|lower }}" {% if p.open %}open{% endif %}>
+  <summary><span class="ph-i {% if p.failed %}F{% else %}P{% endif %}">{% icon p.name|lower %}</span> <b>{{ p.name }}</b>
+    <span class="m">{% if p.steps %}{{ p.steps }} step{{ p.steps|pluralize }} · {% endif %}{{ p.seconds|duration }}</span>{% if p.failed %}<span class="tag dn">failed</span>{% endif %}<span class="chev">{% icon "chev" %}</span></summary>
+  <div class="ph-b">{% for b in p.blocks %}{% include "reports/_block.html" %}{% endfor %}</div>
+</details>
 {% endfor %}
 </div>
 {% else %}<div class="c m">No steps recorded for this run.</div>{% endif %}
 
 <div class="lb" id="lb" hidden><button type="button" class="lb-x" aria-label="Close">✕</button><button type="button" class="lb-p" aria-label="Previous">‹</button><figure><img alt=""><figcaption></figcaption></figure><button type="button" class="lb-n" aria-label="Next">›</button></div>
-<script src="{% static 'reports/logs.js' %}"></script>
+<script src="{% static 'reports/logs.js' %}"></script>{% if check %}<script src="{% static 'reports/check.js' %}"></script>{% endif %}
 {% endblock %}

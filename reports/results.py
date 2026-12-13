@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
@@ -28,10 +29,16 @@ LIST_SECONDS = 60
 STEPS_SECONDS = {True: 24 * 3600, False: 30}  # finished or not
 #: lines shown as pictures rather than steps
 DETAIL_TYPES = {"screenshot", "image"}
+#: lines counted on a step instead of named
+COUNTED = {"screenshot", "image", "keypress", "ocr", "as_api"}
 #: RTLweb starts a step's clip this many seconds before the step
 LEAD = 20
 FILTERS = (("device", "Device"), ("model", "Model"), ("provider", "Provider"), ("version", "Version"),
            ("script", "Script"), ("status", "Status"))
+#: what a comment says about itself, not about the test
+BOOKKEEPING = {"platform_variant", "success", "steps", "block", "rows", "duration_s", "ts", "code_from"}
+#: "audio=True video=False" in a plain comment
+FLAG = re.compile(r"\b(\w+)=(True|False)\b")
 SORTS = {"start": "Start", "end": "End", "id": "Result", "device": "Device", "script": "Script"}
 
 
@@ -63,6 +70,16 @@ class Row:
     @property
     def name(self):
         return self.script.rsplit("/", 1)[-1]
+
+    @property
+    def folder(self):
+        return self.script.removeprefix("Scripts/").rpartition("/")[0]
+
+    @property
+    def kind(self):
+        """The icon of the device: phone, stb or tv."""
+        name = self.device.lower()
+        return "phone" if name.startswith("mobile") else "stb" if name.startswith("stb") else "tv"
 
     @property
     def log_dir(self):
@@ -147,13 +164,21 @@ def rows(days: int, fresh=False) -> list[Row]:
     return found
 
 
+def forget():
+    """Read the lists again, after a person checked why a run failed."""
+    cache.delete_many([f"results:{days}" for days in range(1, 91)])
+
+
 def one(result_id: int) -> Row | None:
     r = src.Result.objects.filter(id=result_id).values(*FIELDS).first()
     if r is None:
         return None
     device = src.DeviceResult.objects.filter(result_id=result_id).values(
         "result_id", "provider", "software_version").first()
-    return _row(r, device)
+    row = _row(r, device)
+    if row.mark in "FI":
+        row.triage = triage.answers([row.id]).get(row.id, {})
+    return row
 
 
 def choose(found: list[Row], picked: dict, sort: str) -> tuple[list[Row], dict]:
@@ -205,7 +230,11 @@ class Step:
     @property
     def shot(self):
         """A screenshot line: shown as a picture, not as a step."""
-        return self.type in DETAIL_TYPES and not self.failed
+        return self.shot_type and not self.failed
+
+    @property
+    def shot_type(self):
+        return self.type in DETAIL_TYPES
 
     @property
     def pretty(self):
@@ -223,19 +252,77 @@ class Step:
         """The comment in one line: the reason, else what was false, else the plain values."""
         if not self.data:
             return (self.comment or "").strip().splitlines()[0][:160] if (self.comment or "").strip() else ""
-        for key in ("reason", "error", "message", "value"):
+        for key in ("reason", "problem", "error", "why", "message", "value"):
             if self.data.get(key):
                 return str(self.data[key])[:160]
         simple = {k: v for k, v in self.data.items()
-                  if k not in ("platform_variant", "success", "steps") and not isinstance(v, (dict, list))}
+                  if k not in BOOKKEEPING and not isinstance(v, (dict, list))}
         false = [k for k, v in simple.items() if v is False]
         if self.failed and false:
             return ", ".join(f"{k}: no" for k in false)[:160]
         return ", ".join(f"{k}: {v}" for k, v in simple.items())[:160]
 
     @property
+    def said(self):
+        """A plain comment without its flags: those are facts. JSON says everything in its facts."""
+        if self.data:
+            return ""
+        text = FLAG.sub("", re.sub(r"\(source: \w+\)\s*$", "", self.comment or ""))
+        return " · ".join(part for part in (" ".join(x.split()) for x in text.split(" | ")) if part)
+
+    @property
+    def facts(self):
+        """(label, value) to show as small tags; True and False become a yes or no mark."""
+        pairs = self.data.items() if self.data else [(k, v == "True") for k, v in FLAG.findall(self.comment or "")]
+        out = []
+        for key, value in pairs:
+            if isinstance(value, list) and all(not isinstance(v, (dict, list)) for v in value):
+                value = ", ".join(str(v) for v in value)
+            if key in BOOKKEEPING or value is None or value == "" or isinstance(value, (dict, list)):
+                continue
+            out.append((key.replace("_", " "), value if isinstance(value, bool) else str(value)[:120]))
+        return out
+
+    @property
     def long(self):
         return len(self.comment or "") > 140 or "\n" in (self.comment or "")
+
+
+def _kinds(rows):
+    """[(type, how many)] of the lines that are not steps: screenshots, key presses, text checks."""
+    return list(Counter(r.type for r in rows if r.type in COUNTED).items())
+
+
+@dataclass
+class Piece:
+    """A line the test logged by name ("Channel 103"), and what led to it: pictures, keys, retries."""
+
+    head: Step | None  # None: only debug lines, nothing named them
+    lines: list = field(default_factory=list)
+
+    @property
+    def rows(self):
+        return [*self.lines, *([self.head] if self.head else [])]
+
+    @property
+    def failed(self):
+        return bool(self.head and self.head.failed)
+
+    @property
+    def warn(self):
+        return not self.failed and any(r.failed and not r.debug for r in self.lines)
+
+    @property
+    def opens(self):
+        return bool(self.lines or self.head.data or self.head.long)
+
+    @property
+    def picture(self):
+        return next((r for r in reversed(self.rows) if r.thumb), None)
+
+    @property
+    def kinds(self):
+        return _kinds(self.lines)
 
 
 @dataclass
@@ -266,12 +353,41 @@ class Block:
         return [r for c in self.children for r in c.all_rows] + self.rows
 
     @property
+    def pieces(self):
+        """Its lines, split at every line with a name of its own."""
+        out, waiting = [], []
+        for r in self.lines:
+            if r.failed and r.shot_type and out and not waiting and r.name == out[-1].head.name:
+                out[-1].lines.append(r)  # the picture taken right after a failure
+            elif r.debug or r.shot or r.name.startswith("Retry:"):
+                waiting.append(r)
+            else:
+                out.append(Piece(r, waiting))
+                waiting = []
+        # what no named line followed: pictures and retries stand alone, debug lines stay together
+        out += [Piece(r) for r in waiting if not r.debug]
+        if debug := [r for r in waiting if r.debug]:
+            out.append(Piece(None, debug))
+        return out
+
+    @property
+    def strip(self):
+        """A long list of pieces (a channel sweep) also gets one square per piece."""
+        named = [p for p in self.pieces if p.head]
+        return named if len(named) >= 12 else []
+
+    @property
+    def kinds(self):
+        return _kinds(self.all_rows)
+
+    @property
     def failed(self):
         return (self.step.failed if self.step else False) or any(c.failed for c in self.children)
 
     @property
     def failed_lines(self):
-        return sum(r.failed for r in self.all_rows if r is not self.step)
+        """Debug lines don't count: a text check that looks again until it finds the text is no failure."""
+        return sum(r.failed and not r.debug for r in self.all_rows if r is not self.step)
 
     @property
     def start(self):
@@ -290,13 +406,9 @@ class Block:
         return shots[-1] if shots else None
 
     @property
-    def pictures(self):
-        return sum(1 for r in self.all_rows if r.thumb)
-
-    @property
     def note(self):
         """One line under the title: why it failed, or what it found."""
-        row = next((r for r in self.all_rows if r.failed and r.comment), None) or self.step
+        row = next((r for r in self.all_rows if r.failed and r.comment and not r.debug), None) or self.step
         return row.summary if row else ""
 
 
@@ -307,9 +419,7 @@ class Phase:
 
     @property
     def failed(self):
-        if self.name == "Outcome":
-            return any(r.failed for b in self.blocks for r in b.all_rows)
-        return any(b.failed for b in self.blocks)
+        return any(b.failed or (b.step is None and b.failed_lines) for b in self.blocks)
 
     @property
     def start(self):
@@ -338,6 +448,8 @@ SETUP_STEPS = {"SetupMobileDevice", "SetupSTBForTest", "Wakeup"}
 CLEANUP_STEPS = {"DefaultCleanup", "GoHome"}
 #: written by BaseTest.__aexit__ after cleanup
 OUTCOME = {"Result", "Exception", "Failure screenshot"}
+#: the screen when the test broke, written before cleanup starts
+BROKE = ("Screen at failure", "Failure screenshot")
 
 
 def _variant(comment):
@@ -352,7 +464,10 @@ def _variant(comment):
 
 
 def _ran(parent: Step, child: Step) -> bool:
-    """Whether parent ran child: it names it, or its result carries child's result."""
+    """Whether parent ran child: its block id says so ("2.3" ran "2.3.3"). Runs before those ids
+    (2026-12-09): the parent names the child, or its result carries child's result."""
+    if parent.data.get("block") and child.data.get("block"):
+        return str(child.data["block"]).startswith(f"{parent.data['block']}.")
     if child.variant in parent.inner:
         return True
     result = {k: v for k, v in child.data.items() if k != "platform_variant"}
@@ -432,7 +547,8 @@ def phases(row: Row) -> list[Phase]:
             first = first.children[0]
         last = test[-1].end
         moved = []
-        while first.lines and last and first.lines[0].time == last and not first.lines[0].variant:
+        while first.lines and not first.lines[0].variant and (
+                first.lines[0].time == last or first.lines[0].name.startswith(BROKE)):
             moved.append(first.lines.pop(0))
         if moved:
             test = [*test, Block(step=None, lines=moved)]
@@ -452,19 +568,3 @@ def _time(blocks, previous=None):
             b.seconds = (b.end - (before or b.start)).total_seconds()
             previous = b.end
     return previous
-
-
-def failure(found: list[Phase]) -> dict | None:
-    """The first thing that went wrong in the test, and the exception if the run crashed."""
-    first = None
-    for phase in found:
-        if phase.name == "Outcome":
-            continue
-        first = next((r for b in phase.blocks for r in b.all_rows if r.failed), None)
-        if first:
-            break
-    outcome = [r for p in found if p.name == "Outcome" for r in p.blocks[0].lines]
-    crash = next((r for r in outcome if r.name == "Exception"), None)
-    if not first and not crash:
-        return None
-    return {"step": first, "exception": crash.comment.strip().splitlines()[0][:300] if crash and crash.comment else ""}

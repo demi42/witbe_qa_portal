@@ -1,0 +1,1 @@
+{% load reports_extras %}{% if row.video and s.offset is not None %}<a class="ib" href="{{ row.video }}#t={{ s.offset }}" target="_blank" rel="noopener noreferrer" title="Video from {{ s.offset|duration }}" aria-label="Video from {{ s.offset|duration }}">{% icon "video" %}</a>{% endif %}

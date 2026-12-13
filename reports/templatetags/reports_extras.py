@@ -1,5 +1,6 @@
 from django import template
 from django.urls import reverse
+from django.utils.html import format_html
 from django.utils.http import urlencode
 
 from reports.report import STATUS_NAMES, tone
@@ -7,6 +8,31 @@ from reports.report import STATUS_NAMES, tone
 register = template.Library()
 KEEP = ("family", "app", "model")
 MARKS = {"P": "✓", "F": "✕", "I": "!", "W": "·"}
+
+#: a log line's type -> its icon and its name
+LINES = {"screenshot": ("camera", "screenshot"), "image": ("scan", "picture check"), "keypress": ("key", "key press"),
+         "ocr": ("text", "text check"), "as_api": ("api", "box API call"), "init": ("setup", "start"),
+         "setup": ("setup", "setup"), "navigation": ("compass", "navigation"), "summary": ("chart", "summary"),
+         "exception": ("alert", "exception"), "sub_step": ("step", "step")}
+
+
+@register.simple_tag
+def icon(name, title=""):
+    """An icon of _icons.html; say in `title` what it means unless text beside it does."""
+    if title:
+        return format_html('<svg class="ic" role="img" aria-label="{0}"><title>{0}</title><use href="#i-{1}"/></svg>',
+                           title, name)
+    return format_html('<svg class="ic" aria-hidden="true"><use href="#i-{}"/></svg>', name)
+
+
+@register.filter
+def line_icon(type_):
+    return LINES.get(type_, ("step", ""))[0]
+
+
+@register.filter
+def line_name(type_):
+    return LINES.get(type_, ("", type_))[1]
 
 
 @register.simple_tag(takes_context=True)
