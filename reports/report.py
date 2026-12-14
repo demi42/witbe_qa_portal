@@ -24,7 +24,7 @@ from functools import cached_property
 from django.utils import timezone
 
 from reports.models import Group, ScriptLabel
-from reports.source import TYPE_ORDER, Data, Run, script_info
+from reports.source import TYPE_ORDER, Data, Run, platform_of, script_info
 
 DAY_STARTS = timedelta(hours=6)
 BATCHES = {"day": 7, "week": 5, "run": 7}  # last week, last 5 weeks, last 7 runs
@@ -163,7 +163,7 @@ class Report:
         self._cases = {}
         hidden = {s for s, label in labels.items() if label.hidden}
         self.all_runs = [r for r in data.runs if r.script not in hidden]
-        self.families = sorted({script_info(r.script).family for r in self.all_runs})
+        self.families = sorted({platform_of(script_info(r.script), r.model) for r in self.all_runs}, key=str.casefold)
         self.apps = sorted({script_info(r.script).app for r in self.all_runs} - {""})
         self.models = sorted({r.model for r in self.all_runs} - {""})
         #: every group found, daily and weekly first, "other" never
@@ -174,7 +174,7 @@ class Report:
         def wanted(script, run_model):
             info = script_info(script)
             return (
-                (not family or info.family == family)
+                (not family or family in (platform_of(info, run_model), info.family))
                 and (not app or info.app == app)
                 and (not model or run_model == model)
             )
@@ -198,8 +198,8 @@ class Report:
             if feature == UNASSIGNED and info.group not in NOT_FEATURES:
                 feature = info.group.capitalize()
             name = f"{info.name}: {watershed.label}" if watershed else info.name
-            self._cases[key] = Case(script, model, watershed, name, info.family, info.type, info.app, feature,
-                                    bool(label and label.is_p1))
+            self._cases[key] = Case(script, model, watershed, name, platform_of(info, model), info.type, info.app,
+                                    feature, bool(label and label.is_p1))
         return self._cases[key]
 
     # ---------------------------------------------------------- batches
@@ -271,6 +271,11 @@ class Report:
                 timed = sorted((r for r in runs if r.started and r.build), key=lambda r: r.started)
                 builds = list(dict.fromkeys(r.build for r in timed)) or sorted({r.build for r in runs if r.build})
                 batches.append(Batch(key, label(key), builds, runs))
+            # a cycle runs on one model: name it once the group has run on several (Android and iOS)
+            models = [sorted({r.model for r in b.runs} - {""}, key=str.casefold) for b in batches]
+            if group.unit == "run" and len({m for names in models for m in names}) > 1:
+                for b, names in zip(batches, models, strict=True):
+                    b.label = " · ".join([b.label, *names])
             # two runs on one day (one cycle per version): the build tells them apart
             seen = Counter(b.label for b in batches)
             for b in batches:
@@ -338,8 +343,10 @@ class Report:
             return self.build_batch(group, other) if other else None
         if batch not in batches:
             return None
-        index = batches.index(batch)
-        return next((b for b in reversed(batches[:index]) if b.runs), None)
+        # the one before it on the same model: an iOS cycle says nothing about the Android one before it
+        models = {r.model for r in batch.runs}
+        earlier = [b for b in batches[:batches.index(batch)] if b.runs]
+        return next((b for b in reversed(earlier) if not models or models & {r.model for r in b.runs}), None)
 
     def _previous(self, build):
         index = self.builds.index(build) if build in self.builds else 0

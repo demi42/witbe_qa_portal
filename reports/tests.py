@@ -25,6 +25,7 @@ from planner.models import Change
 from portal import exports
 from portal.models import ReportSubscription
 from reports import compare, results, source, triage
+from reports.home import Tabs
 from reports.models import Group, ScheduleLabel, ScriptLabel, ScriptMove
 from reports.report import DAY_STARTS, Outcome, Report, Tally, tone, version_key
 from witbesource import models as src
@@ -36,6 +37,7 @@ SHED = "Scripts/mobile/watershed/skygo/watershed_live.py"
 LAUNCH = "Scripts/mobile/NFR/skygo/app_launch_time.py"
 JENKINS = "http://jenkins/job/witbe_run_test/"
 SHEDS = Group("watershed")
+TV = "Scripts/smarttv/smoke/tv_menu_navigation.py"
 
 
 class Base(TestCase):
@@ -70,14 +72,14 @@ class Base(TestCase):
         # .using() on purpose: the router refuses writes to this connection.
         return model.objects.using("witbe").create(**kw)
 
-    def result(self, script=LOGIN, status="Passed", days=0, build="26.3.0", hours=0, **kw):
+    def result(self, script=LOGIN, status="Passed", days=0, build="26.3.0", hours=0, model="pixel", **kw):
         self.number += 1
         start = self.now - timedelta(days=days) + timedelta(hours=hours)
         url = kw.pop("url", f"{JENKINS}{self.number}/")
-        r = self.add(src.Result, id=self.number, device_name="Mobile-1", model_name="pixel", script=script,
+        r = self.add(src.Result, id=self.number, device_name="Mobile-1", model_name=model, script=script,
                      start_time=start, end_time=start + timedelta(seconds=90), status=status, jenkins_url=url,
                      log_path=kw.pop("log_path", ""), device_uuid="u1", region_source="", **kw)
-        self.add(src.DeviceResult, result_id=r.id, uuid="u1", witbe_name="Mobile-1", witbe_model="pixel",
+        self.add(src.DeviceResult, result_id=r.id, uuid="u1", witbe_name="Mobile-1", witbe_model=model,
                  device_type="mobile", mac_address="m1", software_version=build)
         return r
 
@@ -265,6 +267,65 @@ class Rules(Base):
         self.assertEqual(len(self.report().runs), 2)
         self.assertEqual([r.script for r in self.report(family="Mobile").runs], [LOGIN])
         self.assertEqual([r.script for r in self.report(app="skygo").runs], [LOGIN])
+
+    def test_the_phone_decides_android_or_ios(self):
+        # both phones run the same scripts; the old device name counts as Android, a TV stays a TV
+        src.Device.objects.using("witbe").update(witbe_model="Android Phone")
+        self.schedule()
+        self.daily(model="Android Phone", hours=-1)
+        self.daily(model="iOS", status="Failed")
+        self.schedule(2, TV)
+        self.daily(TV, model="Android", schedule_id=2)
+        report = self.report()
+        self.assertEqual(report.families[:2], ["Android", "iOS"])
+        self.assertEqual(len(report.families), 3)
+        self.assertEqual([r.model for r in self.report(family="iOS").runs], ["iOS"])
+        self.assertEqual([(r.model, r.script) for r in self.report(family="Android").runs], [("Android", LOGIN)])
+        self.assertEqual(len(self.report(family="Mobile").runs), 2)  # older links
+        self.assertEqual({o.case.family: o.status for o in self.today_all(report) if o.case.script == LOGIN},
+                         {"Android": "P", "iOS": "F"})
+
+    def test_a_cycle_is_compared_with_the_one_before_on_the_same_phone(self):
+        self.phones()
+        report = self.report()
+        c3, c4 = report.batch(SHEDS, "c3"), report.batch(SHEDS, "c4")
+        self.assertEqual((report.compare_with(SHEDS, c4).key, report.compare_with(SHEDS, c3).key), ("c2", "c1"))
+        self.assertIsNone(report.compare_with(SHEDS, report.batch(SHEDS, "c2")))  # the first iOS cycle
+        self.assertEqual([b.label[6:] for b in report.batches(SHEDS)], [" · Android", " · iOS"] * 2)
+        self.assertEqual([b.key for b in self.report(family="iOS").batches(SHEDS)], ["c2", "c4"])
+        self.assertNotIn("·", self.report(family="iOS").latest(SHEDS).label)
+
+    def phones(self):
+        """Watershed cycles in turn: Android, iOS, Android, iOS."""
+        for pk, model in ((8, "Android"), (9, "iOS")):
+            self.add(src.SuiteInfo, id=pk, suite_name=f"Watershed {model}", witbe_model=model, test_group="watershed")
+        for pk, suite, status, days in ((1, 8, "Passed", 6), (2, 9, "Failed", 4), (3, 8, "Failed", 2),
+                                        (4, 9, "Passed", 0)):
+            self.cycle(pk, "26.3.0", suite=suite)
+            self.shed(pk, status, days=days)
+
+    def today_all(self, report, group=Group.DAILY):
+        return report.select(group, report.latest(group))
+
+    def test_home_compares_a_phone_only_with_itself(self):
+        self.schedule()
+        self.daily(model="Android", status="Passed", days=2)
+        self.daily(model="iOS", status="Failed", days=1)
+        self.daily(model="Android", status="Passed")
+        self.phones()
+        tabs = {t["id"]: t for row in Tabs(self.report(), {}, "", "").all() for t in row}
+        self.assertEqual([d["value"] for d in tabs["type-smoke"]["diff"]], [0])
+        self.assertEqual(tabs["type-smoke"]["vs"], (self.now - timedelta(days=2)).strftime("%d %b"))
+        self.assertEqual([d["value"] for d in tabs["watershed"]["diff"]], [100])  # iOS failed, then passed
+        page = self.client.get("/").content.decode()
+        self.assertRegex(page, r"<span>Platform</span>.*>All</a>.*>Android</a>.*>iOS</a>")
+        self.assertEqual(self.client.get("/?family=iOS").status_code, 200)
+
+    def test_one_phone_alone_gives_no_platform_choice(self):
+        self.schedule()
+        self.daily(model="Android")
+        source.forget()
+        self.assertNotContains(self.client.get("/"), "<span>Platform</span>")
 
     def test_truncation_is_reported(self):
         self.result()

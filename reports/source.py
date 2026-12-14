@@ -60,6 +60,7 @@ def clean_script(raw: str | None) -> str:
 #: renamed device models: old name -> new name, so a test keeps one identity across the rename
 #: (witbe_results.model_name comes from the Witbe box and may keep the old name)
 MODEL_ALIASES = {"Android Phone": "Android"}
+PHONES = {"Android", "iOS"}  # models that split the Mobile platform: both phones run the same scripts
 
 
 def script_moves() -> dict[str, str]:
@@ -97,6 +98,11 @@ def script_info(script: str) -> ScriptInfo | None:
         name=re.sub(r"\.py$", "", parts[-1]),
         group=parts[4].casefold() if len(parts) > 5 else "",
     )
+
+
+def platform_of(info: ScriptInfo, model: str) -> str:
+    """The script's family, except that Mobile is Android or iOS when the model says so."""
+    return model if info.family == "Mobile" and model in PHONES else info.family
 
 
 @dataclass(frozen=True)

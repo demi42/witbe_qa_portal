@@ -49,8 +49,12 @@ def _rate(outcomes):
     return None if rate is None else round(rate, 1)
 
 
+def _platforms(outcomes):
+    return {o.case.family for o in outcomes}
+
+
 def _diff(now, before, several_types, url):
-    """Pass-rate change in points per feature, where both sides have a verdict."""
+    """Pass-rate change in points per feature, where both sides have a verdict, over the platforms both ran on."""
 
     def by_feature(outcomes):
         out = {}
@@ -61,7 +65,9 @@ def _diff(now, before, several_types, url):
     old = by_feature(before)
     rows = []
     for (type_, feature), outcomes in by_feature(now).items():
-        a, b = _rate(outcomes), _rate(old.get((type_, feature), []))
+        earlier = old.get((type_, feature), [])
+        both = _platforms(outcomes) & _platforms(earlier)
+        a, b = (_rate([o for o in os if o.case.family in both]) for os in (outcomes, earlier))
         if a is not None and b is not None:
             name = f"{type_} · {feature}" if several_types else feature
             rows.append({"name": name, "value": round(a - b, 1), "url": url(type_, feature)})
@@ -134,7 +140,7 @@ class Tabs:
         """The picked day, or the newest, against the day before it with a result."""
         when = self.day or max(days, default=None)
         batch, main, now = days.get(when, (None, None, []))
-        earlier = [d for d in days if when and d < when]
+        earlier = [d for d, (_b, _g, os) in days.items() if when and d < when and _platforms(os) & _platforms(now)]
         before_batch, _m, before = days[max(earlier)] if earlier else (None, None, [])
         o = before_batch.key if before_batch else ""
         matrix = self._matrix(main, batch, before_batch) if tab_id == MATRIX.value else ""

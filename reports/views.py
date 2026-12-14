@@ -171,7 +171,7 @@ def group(request, name):
             names = {o.case.feature for o in outcomes if o.case.type == type_}
             item["features"] = [tile(type_, f) for f in report.features(type_) if f in names]
         tiles.append(item)
-    families = sorted({o.case.family for o in outcomes})
+    families = sorted({o.case.family for o in outcomes}, key=str.casefold)
     return render(request, "reports/group.html", context | {
         "summary": report.summary(group, batch),
         "trend": charts.trend(report, group, selected=batch.key),
