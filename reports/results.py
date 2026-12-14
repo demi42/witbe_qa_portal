@@ -153,15 +153,25 @@ def rows(days: int, fresh=False) -> list[Row]:
     found = None if fresh else cache.get(key)
     if found is None:
         since = timezone.now() - timedelta(days=days)
-        results = list(src.Result.objects.filter(start_time__gte=since).order_by("-id").values(*FIELDS))
-        devices = {d["result_id"]: d for d in src.DeviceResult.objects.filter(
-            result_id__in=[r["id"] for r in results]).values("result_id", "provider", "software_version")}
-        found = [_row(r, devices.get(r["id"])) for r in results]
-        why = triage.answers([r.id for r in found if r.mark in "FI"])
-        for r in found:
-            r.triage = why.get(r.id, {})
+        found = _read(src.Result.objects.filter(start_time__gte=since).order_by("-id"))
         cache.set(key, found, LIST_SECONDS)
     return found
+
+
+def _read(wanted) -> list[Row]:
+    results = list(wanted.values(*FIELDS))
+    devices = {d["result_id"]: d for d in src.DeviceResult.objects.filter(
+        result_id__in=[r["id"] for r in results]).values("result_id", "provider", "software_version")}
+    found = [_row(r, devices.get(r["id"])) for r in results]
+    why = triage.answers([r.id for r in found if r.mark in "FI"])
+    for r in found:
+        r.triage = why.get(r.id, {})
+    return found
+
+
+def by_id(result_ids) -> dict[int, Row]:
+    """{result id: row}: a group's list of tests shows them as Results does (user, 2026-12-14)."""
+    return {r.id: r for r in _read(src.Result.objects.filter(id__in=result_ids))}
 
 
 def forget():

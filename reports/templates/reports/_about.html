@@ -1,0 +1,1 @@
+{{ o.case.feature }}{% if o.case.p1 %} · P1{% endif %}{% if o.attempts|length > 1 %} · {{ o.attempts|length }} attempts{% endif %}{% if o.flaky %} · <b title="Passed and failed">~ flaky</b>{% endif %}{% if o.note %} · at: {{ o.note }}{% endif %}

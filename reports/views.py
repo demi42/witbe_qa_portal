@@ -197,8 +197,10 @@ def tests(request, name):
     listed = sorted((o for o in outcomes if not status or o.status == status),
                     key=lambda o: (ORDER.index(o.status), o.case.name, o.case.model))
     notes = source.last_failed_step({o.run.result_id for o in listed if o.status in "FI" and o.run})
+    rows = results.by_id([o.run.result_id for o in listed if o.run and o.run.result_id])
     for o in listed:
-        o.note = notes.get(o.run.result_id) or o.run.raw_status if o.status in "FI" and o.run else ""
+        o.note = notes.get(o.run.result_id) or "" if o.status in "FI" and o.run else ""
+        o.row = rows.get(o.run.result_id) if o.run else None
     context = request.base | {
         "group": group, "batch": batch,
         "unit": "build" if batch and batch.key.startswith("build:") else group.unit,

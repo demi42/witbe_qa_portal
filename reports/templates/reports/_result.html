@@ -1,0 +1,15 @@
+{% load reports_extras %}{# One result as a row that opens. r: results.Row. o: its Outcome, on a group's list of tests #}
+<details class="rr {{ r.mark }}">
+<summary>
+  <span class="st {{ r.mark }}">{% include "reports/_mark.html" with k=r.mark %}</span>
+  <span class="rr-t"><a href="{% url 'reports:logs' r.id %}" title="Steps and logs of {{ r.id }}">{% if o %}{{ o.case.name }}{% else %}{{ r.name|cut:".py" }}{% endif %}</a><small{% if o.note %} title="Failed step: {{ o.note }}"{% endif %}>{% if o %}{% include "reports/_about.html" %}{% else %}{{ r.folder }}{% endif %}</small></span>
+  <span class="rr-d" title="{{ r.model }}">{% icon r.kind %}<span>{{ r.device }}<small>{{ r.provider|default:r.model }}{% if o.run.build %} · {{ o.run.build }}{% endif %}</small></span></span>
+  <span class="rr-w">{{ r.started|date:"H:i" }}<small>{% if o or sort and sort != 'start' %}{{ r.started|date:"d M" }} · {% endif %}{% if r.ended %}{{ r.seconds|duration }} min{% else %}running{% endif %}</small></span>
+  <span class="rr-v">{% if r.triage %}{% if user.is_superuser %}<a class="tag vf {{ r.triage.group|slugify }}" href="{% url 'reports:triage' %}?result={{ r.id }}" title="{{ r.triage.note }}">{% icon r.triage.group|slugify %}{{ r.triage.group }}</a>{% else %}<span class="tag vf {{ r.triage.group|slugify }}" title="{{ r.triage.note }}">{% icon r.triage.group|slugify %}{{ r.triage.group }}</span>{% endif %}{% if r.triage.reason %}<small title="{{ r.triage.note }}">{{ r.triage.reason }}</small>{% endif %}{% elif r.mark in "FI" %}<span class="m" title="Not looked at yet">–</span>{% endif %}</span>
+  <span class="chev">{% icon "chev" %}</span>
+</summary>
+<div class="rr-b">
+  <dl><div><dt>Result</dt><dd>{{ r.id }} · {{ r.status|default:"Running" }}</dd></div><div><dt>Device</dt><dd>{% if o %}{{ r.device }}{% else %}<a class="sub" href="{% here device=r.device refresh='' %}" title="Only {{ r.device }}">{{ r.device }}</a>{% endif %} · {{ r.model }}</dd></div>{% if r.provider %}<div><dt>Provider</dt><dd>{{ r.provider }}</dd></div>{% endif %}{% if r.version %}<div><dt>Version</dt><dd>{{ r.version }}</dd></div>{% endif %}<div><dt>Time</dt><dd>{{ r.started|date:"d M H:i:s" }}{% if r.ended %} – {{ r.ended|date:"H:i:s" }}{% endif %}</dd></div><div><dt>Script</dt><dd>{% if o %}{{ r.script|cut:"Scripts/" }}{% else %}<a class="sub" href="{% here script=r.script refresh='' %}" title="Only {{ r.script }}">{{ r.script|cut:"Scripts/" }}</a>{% endif %}</dd></div>{% if o.note %}<div class="wide"><dt>Failed step</dt><dd>{{ o.note }}</dd></div>{% endif %}{% if r.triage %}<div class="wide"><dt>Verification</dt><dd>{{ r.triage.note }}</dd></div>{% endif %}</dl>
+  <div class="lg-links"><a class="btn sm pri" href="{% url 'reports:logs' r.id %}">{% icon "steps" %} Steps and logs</a>{% if o %}<a class="btn sm" href="{% go 'run' r.id %}">{% icon "chart" %} History</a>{% endif %}{% for label, url in r.links %}<a class="btn sm" href="{{ url }}" target="_blank" rel="noopener noreferrer">{% icon label|lower %} {{ label }}</a>{% endfor %}</div>
+</div>
+</details>

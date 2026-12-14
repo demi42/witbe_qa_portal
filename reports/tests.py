@@ -740,6 +740,24 @@ class Pages(Base):
         self.assertEqual([o.case.name for o in response.context["outcomes"]], ["playback_vod_asset"])
         self.assertContains(response, "playback_vod_asset")
 
+    def test_the_list_of_tests_looks_like_results(self):
+        run = next(r for r in source.load().runs if r.script == VOD and r.status == "F").result_id
+        self.add(src.Triage, result_id=run, created_at=self.now, state="agreed", category="app", subtype="crash",
+                 cause="It closed.")
+        self.add(src.Step, result_id=run, step_idx=1, step_level="INFO", step_type="step", step_name="Open player",
+                 step_status="Failed", step_time=self.now, step_comment="")
+        page = self.client.get("/g/daily/tests/?s=F")
+        self.assertEqual([(o.row.id, o.row.triage["group"]) for o in page.context["outcomes"]], [(run, "App")])
+        for text in ("Playback · P1", "at: Open player", "AI answer, not checked: It closed.",
+                     f'href="/triage/?result={run}"', f'href="/results/{run}/"', f'href="/run/{run}/"'):
+            self.assertContains(page, text)
+        self.assertNotContains(Client().get("/g/daily/tests/?s=F"), "/triage/")
+        # queued rows have no result: listed all the same, with nothing to open
+        waiting = self.client.get("/g/watershed/tests/?s=W")
+        self.assertEqual([o.row for o in waiting.context["outcomes"]], [None])
+        self.assertContains(waiting, "content 18+")
+        self.assertNotContains(waiting, "<details class=\"rr")
+
     def test_unknown_things_are_404(self):
         for url in ("/g/other/", "/g/nope/", "/g/daily/?b=2001-01-01", "/run/999999/", "/g/daily/export/txt/"):
             self.assertEqual(self.client.get(url).status_code, 404, url)
